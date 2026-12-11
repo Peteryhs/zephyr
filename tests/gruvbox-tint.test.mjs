@@ -51,31 +51,38 @@ const css = run => [...run.dom.head]
   .map(([, style]) => style.textContent).join('\n')
 const theme = run => run.registered.filter(c => c.id === 'theme.sky').at(-1).data.colors
 const cssSet = () => [false, true].flatMap(gl => [false, true].flatMap(backdrop => [false, true].map(chrome => mod.skyStyleFor(new Date('2026-10-15T16:00:00Z'), gl, { backdrop, chrome }))))
-// SHA-256 of all eight CSS outputs. It moves whenever the sheet gains a rule:
-// the thread-list indent, the rule that hides the app sidebar toggle in a pinned
-// window, and the markdown-only scoping of the prose rules plus the tool-card
-// insets are on top of cd14ca8, so this is the value they produce.
-const cssHash = () => createHash('sha256').update(JSON.stringify(cssSet())).digest('hex')
-const OPAQUE_HASH = '952371228a246309beb898a06c89c7979f81796aff5799ad5451db3f0db23a1d'
+const assertOpaqueGruvboxSet = () => {
+  const sheets = cssSet()
+  const full = sheets[7] // gl=true, backdrop=true, chrome=true
+  assert.match(full, /Zephyr · gruvbox\. The Backwater/)
+  assert.match(full, /--zf-m-solid:/)
+  assert.match(full, /--portal-sidebar-panel-background: var\(--zf-side-card\)/)
+  assert.doesNotMatch(full, /--zf-glass-a:/)
+  assert.doesNotMatch(full, /::selection \{ background: rgba\(254, 128, 25, 0\.38\)/)
+  const cssOnly = sheets[3] // gl=false, backdrop=true, chrome=true
+  assert.match(cssOnly, /background-color:\s*#1d2021/)
+  assert.doesNotMatch(cssOnly, /--zf-glass-a:/)
+}
 // The legacy body layers, host tokens and skin remain identical after migration.
 const legacyHash = () => createHash('sha256').update(JSON.stringify([mod.glassLayers(), mod.glassGrounds(), mod.glassSkin()])).digest('hex')
 const GLASS_HASH = 'dbec21d46c0162553d381db721f85aafea6b746259a1ee00931349afe8e773f0'
 const CUSTOM_GLASS_HASH = '5c484a843d79e2e844bb71e11f2efdc18f1d9adbddde7fe0eccaf0964cd7e5a8'
 
-test('Gruvbox tint=0 restores byte-for-byte cd14ca8 Gruvbox CSS', () => {
+test('Gruvbox tint=0 restores opaque Painting CSS without Glass layers', () => {
   const storage = { look: 'gruvbox', glass: { ground: '#123456', tint: 0.7 } }
   const run = setup(storage)
   try {
     assert.equal(byLabel(run, 'Gruvbox tint')?.props.value, 0)
     mod.setLookMode('gruvbox'); mod.setSkin(mod.SKIN_DEFAULTS)
-    assert.equal(cssHash(), OPAQUE_HASH)
+    assertOpaqueGruvboxSet()
     changeTint(run, 0.25)
     assert.match(css(run), /html:root body \{ background: rgba\(40, 40, 40, 0.75\)/)
     changeTint(run, 0)
     assert.equal(storage.gruvboxTint.tint, 0)
-    assert.equal(cssHash(), OPAQUE_HASH)
+    assertOpaqueGruvboxSet()
     assert.deepEqual(theme(run), mod.GRUVBOX_GROUNDS)
     assert.doesNotMatch(css(run), /--zf-glass-a:/)
+    assert.doesNotMatch(source, /hermes\.desktop\.translucency\.v2/)
   } finally { run.dispose() }
 })
 
@@ -101,7 +108,7 @@ test('stored Glass migrates once to Gruvbox preserving palette, opacity and wall
       changeTint(run, 0)
       assert.equal(run.dom.head.has('zephyr-glass-backdrop'), false)
       assert.equal(run.dom.documentElement.hasAttribute('data-zf-backdrop'), false)
-      assert.equal(cssHash(), OPAQUE_HASH)
+      assertOpaqueGruvboxSet()
       changeTint(run, saved.tint)
       assert.ok(run.dom.head.has('zephyr-glass-backdrop'))
       assert.equal(legacyHash(), palette ? CUSTOM_GLASS_HASH : GLASS_HASH)
@@ -162,17 +169,17 @@ test('one Gruvbox tint control persists independently of other looks and clamps 
   } finally { run.dispose() }
 })
 
-test('Gruvbox keeps narrow Arc early-outs, opaque overlays and reduced-motion rules', () => {
-  const sync = source.slice(source.lastIndexOf('const sync ='), source.indexOf('const onToggleClick =', source.lastIndexOf('const sync =')))
-  assert.match(sync, /if \(window.innerWidth < 640\)/)
-  assert.match(source, /if \(!alive\(\) \|\| !event.isTrusted \|\| window.innerWidth < 640\) return/)
+test('Gruvbox keeps wide-only 1024px floating sidebar gates, opaque overlays and reduced-motion rules', () => {
+  assert.match(source, /const WIDE_BP = 1024/)
+  assert.match(source, /\(window\.innerWidth \|\| 0\) >= WIDE_BP/)
   const run = setup({ look: 'gruvbox' })
   try {
     changeTint(run, 0.25)
-    assert.match(css(run), /@media \(prefers-reduced-motion: reduce\)/)
-    assert.match(css(run), /\[data-narrow-overlay\]/)
-    assert.ok(css(run).includes('html:root body [data-narrow-overlay] { background: var(--zf-m-solid, var(--ui-bg-chrome)) !important;'))
-    assert.ok(css(run).includes("html[data-zf-arc-ready='1'] body div.fixed[data-zf-sbbtn] button { pointer-events: auto !important; }"))
+    const sheet = css(run)
+    assert.match(sheet, /@media \(prefers-reduced-motion: reduce\)/)
+    assert.match(sheet, /@media \(min-width: 1024px\)/)
+    assert.match(sheet, /\[data-overlay-surface\]\[data-page-surface\]/)
+    assert.match(sheet, /\[data-zf-arc-col\]/)
   } finally { run.dispose() }
 })
 
@@ -220,6 +227,6 @@ test('wallpaper matching shares the Gruvbox panel and preserves an active tint',
     run.nodes().find(n => n.props?.children === 'Reset').props.onClick()
     assert.equal(storage.gruvboxTint.tint, 0)
     assert.equal(storage.glassBackdrop, '')
-    assert.equal(cssHash(), OPAQUE_HASH)
+    assertOpaqueGruvboxSet()
   } finally { globalThis.Image = previousImage; run.dispose() }
 })

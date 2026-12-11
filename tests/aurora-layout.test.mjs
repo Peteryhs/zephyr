@@ -121,52 +121,18 @@ test('the Aurora star layer hides and returns when Sky changes', () => {
   assert.equal(host.style.display, 'none')
 })
 
-test('sidebar docking repositions recommendations before capturing the new frame', async () => {
-  const body = cut('const morph = fn => {', '\n      const setArc =')
-  for (const animate of [false, true]) {
-    const col = { style: {}, getClientRects: () => [1] }
-    const main = { style: {}, getClientRects: () => [1], getBoundingClientRect: () => ({ width: 800 }) }
-    col.parentElement = { children: [col, main] }
-    const home = { style: {} }, root = { dataset: {} }, order = []
-    let finish
-    const finished = new Promise(resolve => { finish = resolve })
-    const doc = {
-      hidden: false, getElementById: () => home,
-      startViewTransition: animate ? fn => {
-        assert.equal(home.style.viewTransitionName, 'zf-home')
-        fn()
-        assert.deepEqual(order, ['toggle', 'shelf', 'recommendations'])
-        return { finished }
-      } : null,
-    }
-    const morph = new Function('document', 'matchMedia', 'column', 'root', 'window', 'setTimeout', 'layoutShelf', 'homeApi', `${body}; return morph`)(
-      doc, () => ({ matches: false }), () => col, root, { dispatchEvent() {} }, () => {},
-      () => order.push('shelf'), { layout: () => order.push('recommendations') })
-    morph(() => order.push('toggle'))
-    assert.deepEqual(order, ['toggle', 'shelf', 'recommendations'])
-    finish()
-    await finished
-    await Promise.resolve()
-    if (animate) assert.equal(home.style.viewTransitionName, '')
-  }
+test('Portal Aurora reading pool scopes per conversation pane so empty splits stay clear', () => {
+  assert.match(
+    src,
+    /\[data-chat-surface\] \[data-slot='aui_thread-viewport'\]:has\(\[data-role='user'\], \[data-role='assistant'\]\)/
+  )
+  assert.doesNotMatch(src, /#zf-home\s*\{[^}]*position:\s*fixed/)
 })
 
-test('recommendations follow the pane bounds when docking changes its size and position', () => {
-  const place = cut('const place = (r, tagline) => {', '\n\n        return {\n          // called on every page pass')
-  const layout = cut('layout() {\n            if (!dead && shown && anchorPane', '\n          poke()')
-  let bounds = { left: 280, top: 40, width: 1120, height: 800 }
-  const el = { style: {} }
-  const reflow = new Function('el', 'document', 'dead', 'shown', 'anchorPane', 'anchorTagline', `${place}; return ({${layout}}).layout`)(
-    el, { getElementById: () => null }, false, true,
-    { isConnected: true, getBoundingClientRect: () => bounds }, null)
-  reflow()
-  assert.equal(el.style.left, '380px')
-  assert.equal(el.style.width, '920px')
-  bounds = { ...bounds, left: 0, width: 1400 }
-  reflow()
-  assert.equal(el.style.left, '240px')
-  bounds = { ...bounds, width: 600 }
-  reflow()
-  assert.equal(el.style.left, '24px')
-  assert.equal(el.style.width, '552px')
+test('wide-sidebar morph respects reduced motion and hidden documents without fixed #zf-home overlay', () => {
+  const morphBlock = cut('const morph = fn => {', 'const clearAttrs =')
+  assert.match(morphBlock, /prefers-reduced-motion: reduce/)
+  assert.match(morphBlock, /document\.hidden/)
+  assert.match(morphBlock, /viewTransitionName = 'zf-side'/)
+  assert.match(src, /#zf-underside-wrap/)
 })

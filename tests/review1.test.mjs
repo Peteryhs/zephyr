@@ -22,22 +22,25 @@ test('getSolar only trusts finite, ordered live sun times', () => {
   assert.equal(make(ok)(), ok)
 })
 test('a fetched sunrise that does not parse is dropped before it is stored', () => {
-  assert.match(src, /Number\.isFinite\(rise\) && Number\.isFinite\(set\) && rise < set\)\) return\r?\n\s+liveSolar = \{/)
+  assert.match(src, /if \(!\(Number\.isFinite\(rise\) && Number\.isFinite\(set\) && rise < set\)\) return\r?\n\s+if \(signal\?\.aborted \|\| opts\.isDisposed\?\.\(\)\) return/)
 })
 test('stored weather and quality names must be own keys, not "constructor"', () => {
   assert.match(src, /Object\.hasOwn\(WEATHER_LABEL, stored\(STORE_KEYS\.weather\)\)/)
   assert.match(src, /Object\.hasOwn\(QUALITY, stored\(STORE_KEYS\.quality\)\)/)
 })
-test('a queued page pass stands down after dispose', () => {
-  assert.match(src, /pageQueued = false; if \(pageDead\) return; markStrips\(\)/)
+test('dispose cancels in-flight network aborts and clears controllers', () => {
+  assert.match(src, /zfDisposed = true\r?\n\s+netAbort\?\.abort\?\.\(\)/)
+  assert.match(src, /files\?\.dispose\?\.\(\)/)
+  assert.match(src, /wideSidebar\?\.dispose\?\.\(\)/)
 })
-test('a pin drag with the button already up ends instead of wedging', () => {
-  assert.match(src, /e\.buttons === 0 && e\.pointerType === 'mouse'\) \{ endPinDrag\(\); return \}/)
+test('snippet DnD and grip resize clean up active drag/pointer state on dispose', () => {
+  assert.match(src, /stopActiveResize\?\.\(\)/)
+  assert.match(src, /setActiveDragPayload\(null\)/)
 })
-test('the session-click replay is not swallowed by its own handler, and the swap has a watchdog', () => {
-  assert.match(src, /if \(replaying \|\| swapping \|\|/)
-  assert.match(src, /replaying = true; try \{ btn\.click\(\) \} finally \{ replaying = false \}/)
-  assert.match(src, /setTimeout\(\(\) => \{ if \(swapping\) finish\(\) \}, 3000\)/)
+test('navigation defers to native Hermes host.openSession and never writes host translucency', () => {
+  assert.match(src, /host\?\.openSession\?\.\(/)
+  assert.doesNotMatch(src, /hermes\.desktop\.translucency\.v2/)
+  assert.doesNotMatch(src, /replaying = true/)
 })
 test('the solar fetch result is ignored after dispose', () => {
   assert.match(src, /zfDisposed = true/)
@@ -47,11 +50,7 @@ test('npm test runs every test file', () => {
   const pkg = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'))
   assert.match(pkg.scripts.test, /tests\/?(\*\.test\.mjs)?$|skin\.test\.mjs/)
 })
-test('the model picker search rounds the Input wrapper, not just the inner field', () => {
-  // The app's Input primitive paints the border and radius on a <span> around
-  // <input role="searchbox">; the generic `input` rule never reaches it.
-  const from = src.indexOf(":is(span, div):has(> input[role='searchbox'])")
-  assert.ok(from >= 0, 'the search-wrapper radius rule is missing')
-  const rule = src.slice(from, src.indexOf('}', from))
-  assert.match(rule, /border-radius: var\(--zf-r-control\) !important/)
+test('Zephyr leaves global host form radii and focus rings untouched while styling Zephyr cards', () => {
+  assert.doesNotMatch(src, /--radius-scalar:\s*\.75/)
+  assert.match(src, /border-radius: var\(--zf-radius, 12px\)/)
 })

@@ -6,7 +6,7 @@
    It writes the block in place, so `git status` shows plugin.js change only when
    the sources actually changed. */
 import { readFile, writeFile } from 'node:fs/promises'
-import { dirname, join } from 'node:path'
+import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..')
@@ -30,20 +30,21 @@ const strip = (code, defaultName = '__default') => code.split('\n')
   .replace(/^export\s+default\s+/gm, `const ${defaultName} = `)
   .replace(/^export\s+(?=(const|let|var|function|class|async)\b)/gm, '')
 
-const decls = {}
-const parts = []
-for (const entry of ORDER) {
-  const [file, defaultName] = Array.isArray(entry) ? entry : [entry]
-  const code = strip(await readFile(join(SRC, file), 'utf8'), defaultName)
-  for (const m of code.matchAll(/^(?:const|let|var|function|class)\s+([A-Za-z_$][\w$]*)/gm)) {
-    if (decls[m[1]]) throw new Error(`duplicate declaration ${m[1]}: ${decls[m[1]]} and ${file}`)
-    decls[m[1]] = file
+export async function buildSkyBlock() {
+  const decls = {}
+  const parts = []
+  for (const entry of ORDER) {
+    const [file, defaultName] = Array.isArray(entry) ? entry : [entry]
+    const code = strip(await readFile(join(SRC, file), 'utf8'), defaultName)
+    for (const m of code.matchAll(/^(?:const|let|var|function|class)\s+([A-Za-z_$][\w$]*)/gm)) {
+      if (decls[m[1]]) throw new Error(`duplicate declaration ${m[1]}: ${decls[m[1]]} and ${file}`)
+      decls[m[1]] = file
+    }
+    parts.push(`/* ── sky/${file} ${'─'.repeat(Math.max(1, 62 - file.length))} */\n${code.trim()}`)
   }
-  parts.push(`/* ── sky/${file} ${'─'.repeat(Math.max(1, 62 - file.length))} */\n${code.trim()}`)
-}
-parts.push(`/* ── sky/adapter.js ────────────────────────────────────────────────────────── */\n${(await readFile(join(SRC, 'adapter.js'), 'utf8')).trim()}`)
+  parts.push(`/* ── sky/adapter.js ────────────────────────────────────────────────────────── */\n${(await readFile(join(SRC, 'adapter.js'), 'utf8')).trim()}`)
 
-const banner = `/* ============================================================================
+  const banner = `/* ============================================================================
    ZEPHYR SKY ENGINE — an independent implementation of the dynamic sky.
 
    No third-party sky code lives here. Every equation, gate and pixel stage
@@ -55,21 +56,32 @@ const banner = `/* =============================================================
    Edit the sources in sky/ and re-run the build.
    ============================================================================ */`
 
-const block = `${banner}
+  const block = `${banner}
 const SKY_ENGINE = (() => {
 ${parts.join('\n\n')}
 })();`.replace(/\r\n/g, '\n')
 
-let plugin = (await readFile(PLUGIN, 'utf8')).replace(/\r\n/g, '\n')
-const start = plugin.indexOf(`/* ============================================================================
-   ZEPHYR SKY ENGINE`)
-if (start < 0) throw new Error('the engine banner is not in plugin.js')
-const marker = '\n})();'
-const end = plugin.indexOf(marker, start)
-if (end < 0) throw new Error('the engine block has no closing })();')
-const endAt = end + marker.length
-if (!plugin.slice(start, endAt).includes('const SKY_ENGINE = (() => {')) throw new Error('that block is not the engine')
+  return {
+    block,
+    declCount: Object.keys(decls).length,
+    moduleCount: ORDER.length,
+  }
+}
 
-plugin = plugin.slice(0, start) + block + plugin.slice(endAt)
-await writeFile(PLUGIN, plugin)
-console.log(`sky engine: ${block.length} bytes from ${ORDER.length} modules + adapter (${Object.keys(decls).length} declarations)`)
+const isMain = process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)
+if (isMain) {
+  const { block, declCount, moduleCount } = await buildSkyBlock()
+  let plugin = (await readFile(PLUGIN, 'utf8')).replace(/\r\n/g, '\n')
+  const start = plugin.indexOf(`/* ============================================================================
+   ZEPHYR SKY ENGINE`)
+  if (start < 0) throw new Error('the engine banner is not in plugin.js')
+  const marker = '\n})();'
+  const end = plugin.indexOf(marker, start)
+  if (end < 0) throw new Error('the engine block has no closing })();')
+  const endAt = end + marker.length
+  if (!plugin.slice(start, endAt).includes('const SKY_ENGINE = (() => {')) throw new Error('that block is not the engine')
+
+  plugin = plugin.slice(0, start) + block + plugin.slice(endAt)
+  await writeFile(PLUGIN, plugin)
+  console.log(`sky engine: ${block.length} bytes from ${moduleCount} modules + adapter (${declCount} declarations)`)
+}

@@ -29,6 +29,7 @@ export const SRC_ORDER = [
   'preview-shim.js',
   'styles/past-exchanges.js',
   'styles/settings-insets.js',
+  'styles/portal-menus.js',
   'styles/portal.js',
   'styles/classic.js',
   'styles/appearance.js',

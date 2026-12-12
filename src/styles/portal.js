@@ -2,6 +2,7 @@ import { GLASS, SKIN, hexTriple } from '../material.js'
 import { cssRgb } from '../solar.js'
 import { PAST_EXCHANGES_CSS } from './past-exchanges.js'
 import { settingsInsetsCss } from './settings-insets.js'
+import { portalMenuCss } from './portal-menus.js'
 
 // ══ §5a PORTAL SHELL ADAPTER CSS ═════════════════════════════════════════════
 // Coordinates Portal's unlayered --artwork-paint / --portal-surface-canvas /
@@ -447,14 +448,7 @@ export const portalChromeCss = ({ gruv, glass, zf, aurora, sideDensity, look }) 
     '  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--zf-highlight) 24%, transparent);',
     '  color: var(--zf-ink-0) !important;',
     '}',
-    // Poppers, dialogs, approval cards and inline cards inherit readable glass tokens
-    // without suppressing native focus rings or custom border radii.
-    `${sel} :is([data-slot='dropdown-menu-content'], [data-slot='context-menu-content'], [data-slot='popover-content'], [data-slot='select-content']) {`,
-    '  background: var(--zf-glass-strong);',
-    '  border-color: var(--zf-edge-strong);',
-    '  backdrop-filter: var(--zf-frost);',
-    '  -webkit-backdrop-filter: var(--zf-frost);',
-    '}',
+    portalMenuCss(sel),
     `${sel} :is([data-slot='dialog-content'], [data-slot='alert-dialog-content'], [data-slot='sheet-content']) {`,
     '  background: var(--zf-m-sheet);',
     '  border-color: var(--zf-edge-strong);',

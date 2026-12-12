@@ -25,8 +25,8 @@ test('the background switch hides scenery for every look', () => {
   const render = slice('const renderSky = now => {', 'const refreshWeather =')
   assert.match(render, /const backdrop = sky\.get\(\)/,
     'the shared background switch applies to every look')
-  assert.match(render, /paintSky\(now, Boolean\(gl\), \{ backdrop, chrome \}\)/,
-    'the sheet needs both switches')
+  assert.match(render, /paintSky\(now, Boolean\(gl\), \{ backdrop, chrome, heldPhase: previewClock \? null : pin\.get\(\) \}\)/,
+    'the sheet needs both switches and the pinned phase outside a day preview')
   assert.doesNotMatch(render, /if \(!sky\.get\(\)\)/, 'Sky off must not clear the whole sheet')
   assert.match(src, /if \(surfaceOn\(\) \|\| replyGround\.get\(\)\) renderSky\(now\)/,
     'the clock must keep the independent reply ground alive when scenery and chrome are off')

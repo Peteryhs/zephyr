@@ -1,11 +1,16 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { readFileSync } from 'node:fs'
+import { readFileSync, writeFileSync, rmSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { dirname, join } from 'node:path'
+import { host } from '@hermes/plugin-sdk'
 
 const here = dirname(fileURLToPath(import.meta.url))
 const src = readFileSync(join(here, '..', 'plugin.js'), 'utf8').replace(/\r\n/g, '\n')
+const probePath = join(here, '.tmp-work-probe.mjs')
+writeFileSync(probePath, src + '\nexport { createFocusModeController, createAgentLightController };')
+process.on('exit', () => rmSync(probePath, { force: true }))
+const { createFocusModeController, createAgentLightController } = await import(new URL('./.tmp-work-probe.mjs', import.meta.url).href)
 
 // Minimal DOM harness that supports attribute/dataset/selector queries used by
 // the work summary, ambient agent-state lighting, and focus mode controllers.
@@ -223,113 +228,13 @@ const slice = (from, to) => {
   return src.slice(start, end)
 }
 
-test('work-summary timer keeps counting across gaps, approvals, multi-part steps, and new-chat hash changes', () => {
-  const { doc, makeEl } = makeMockDom()
-  let nowMs = 1_000_000
-  const OrigDate = Date
-  const FakeDate = class extends OrigDate {
-    static now() { return nowMs }
-  }
-  const storage = {}
-  const ctx = { storage: { get: (k, f) => (k in storage ? storage[k] : f), set: (k, v) => { storage[k] = v } } }
-  const put = (el, name, value) => { if (el && el.getAttribute(name) !== value) el.setAttribute(name, value) }
-  const putData = (el, key, value) => { if (el && el.dataset[key] !== value) el.dataset[key] = value }
-  const putText = (el, value) => { if (el && el.textContent !== value) el.textContent = value }
-  const WORK_ICONS = { search: '', terminal: '', file: '', tool: '' }
-  const locationObj = { hash: '' }
-
-  const workSlice = slice('// ── Work progress collapsing for finished turns', 'const scanWorkProgress = () => {')
-  const rootsSlice = slice('const newestMessageRoots = () =>', 'const liveTimer = setInterval(')
-  const runner = new Function(
-    'document', 'window', 'location', 'Date', 'Node', 'ctx', 'put', 'putData', 'putText', 'WORK_ICONS', 'getComputedStyle', 'requestAnimationFrame',
-    `const setToggleExpanded_noop = 0; ${workSlice}; ${rootsSlice}; return { processTurn, newestMessageRoots, turnTimes, savedStarts, flushAllWork }`
-  )
-  const { processTurn, newestMessageRoots, turnTimes, flushAllWork } = runner(
-    doc, { addEventListener() {}, removeEventListener() {} }, locationObj, FakeDate, { DOCUMENT_POSITION_FOLLOWING: 4, DOCUMENT_POSITION_CONTAINED_BY: 16 },
-    ctx, put, putData, putText, WORK_ICONS, () => ({ getPropertyValue: () => '140' }), fn => fn()
-  )
-
-  const thread = makeEl('div', { 'data-slot': 'aui_thread-content' })
-  const pair = makeEl('div', { 'data-slot': 'aui_turn-pair' })
-  const user = makeEl('div', { 'data-slot': 'aui_user-message-root' }, 'Refactor the sky grading pipeline')
-  const group = makeEl('div', { 'data-slot': 'aui_response-group' })
-
-  // Step 1: streaming with a tool scaffold
-  const part1 = makeEl('div', { 'data-slot': 'aui_assistant-message-root' })
-  const content1 = makeEl('div', { 'data-slot': 'aui_assistant-message-content' })
-  const stream1 = makeEl('span', { 'data-message-streaming': 'true' })
-  const tool1 = makeEl('div', { 'data-conversation-scaffold': 'true', 'data-slot': 'tool-block' }, 'ran command git status')
-  content1.appendChild(stream1); content1.appendChild(tool1)
-  part1.appendChild(content1)
-  group.appendChild(part1)
-  pair.appendChild(user); pair.appendChild(group)
-  thread.appendChild(pair)
-  doc.body.appendChild(thread)
-
-  // Trailing spacer must not hide the last assistant root from newestMessageRoots
-  thread.appendChild(makeEl('div', { 'data-slot': 'thread-spacer' }))
-  assert.deepEqual(newestMessageRoots(), [part1])
-
-  processTurn(group, true)
-  const toggle = group.querySelector('.zephyr-work-summary')
-  assert.ok(toggle)
-  assert.equal(toggle.getAttribute('data-live'), 'true')
-  assert.equal(group.dataset.zfStart, '1000000')
-
-  // Brief gap between tool steps + new-chat session hash promotion
-  nowMs += 1500
-  locationObj.hash = '#/session/s-42'
-  stream1.remove()
-  processTurn(group, true)
-  assert.equal(toggle.getAttribute('data-live'), 'true', 'brief gap should keep data-live active')
-
-  // Step 2: tool approval card (waiting 120s > old 90s grace)
-  nowMs += 120_000
-  const part2 = makeEl('div', { 'data-slot': 'aui_assistant-message-root' })
-  const content2 = makeEl('div', { 'data-slot': 'aui_assistant-message-content' })
-  const approval = makeEl('div', { 'data-slot': 'tool-approval-card' }, 'Approve command?')
-  content2.appendChild(approval)
-  part2.appendChild(content2)
-  group.appendChild(part2)
-  processTurn(group, true)
-  assert.equal(toggle.getAttribute('data-live'), 'true', 'approval card should hold timer live')
-  assert.match(toggle.querySelector('.zephyr-work-summary-label').textContent, /Waiting for input for 2 minutes 2 seconds/)
-
-  // Step 3: model finishes with prose in a SEPARATE later part (part3) than owner (part1)
-  nowMs += 5000
-  approval.remove()
-  const part3 = makeEl('div', { 'data-slot': 'aui_assistant-message-root' })
-  const content3 = makeEl('div', { 'data-slot': 'aui_assistant-message-content' })
-  const reply = makeEl('div', { class: 'aui-md' }, 'Updated the sky grading constants and rebuilt plugin.js.')
-  content3.appendChild(reply)
-  part3.appendChild(content3)
-  group.appendChild(part3)
-  // Force past gap window so turn settles
-  nowMs += 3000
-  processTurn(group, true)
-  assert.equal(toggle.getAttribute('data-live'), null)
-  assert.match(toggle.querySelector('.zephyr-work-summary-label').textContent, /for 2 minutes 10 seconds/)
-
-  flushAllWork()
-  assert.ok(Object.keys(storage.turnTimes || {}).length >= 2, 'should persist both reply-hash and prompt-hash keys')
-
-  // Reloaded session (fresh DOM, no in-memory zfStart, no duration badge) recovers the persisted duration
-  const pairReload = makeEl('div', { 'data-slot': 'aui_turn-pair' })
-  const userReload = makeEl('div', { 'data-slot': 'aui_user-message-root' }, 'Refactor the sky grading pipeline')
-  const groupReload = makeEl('div', { 'data-slot': 'aui_response-group' })
-  const partReload1 = makeEl('div', { 'data-slot': 'aui_assistant-message-root' })
-  const cReload1 = makeEl('div', { 'data-slot': 'aui_assistant-message-content' })
-  cReload1.appendChild(makeEl('div', { 'data-conversation-scaffold': 'true', 'data-slot': 'tool-block' }, 'ran command git status'))
-  partReload1.appendChild(cReload1)
-  const partReload2 = makeEl('div', { 'data-slot': 'aui_assistant-message-root' })
-  const cReload2 = makeEl('div', { 'data-slot': 'aui_assistant-message-content' })
-  cReload2.appendChild(makeEl('div', { class: 'aui-md' }, 'Done.')) // short (< 12 chars) reply still recovers via prompt key!
-  partReload2.appendChild(cReload2)
-  groupReload.appendChild(partReload1); groupReload.appendChild(partReload2)
-  pairReload.appendChild(userReload); pairReload.appendChild(groupReload)
-  processTurn(groupReload, true)
-  assert.match(groupReload.querySelector('.zephyr-work-summary-label').textContent, /2 minutes 10 seconds/)
-  assert.ok(turnTimes)
+test('parallel Classic work fold and prompt-hash timers are retired while legacy storage keys stay intact for rollback', () => {
+  assert.doesNotMatch(src, /zephyr-work-summary/)
+  assert.doesNotMatch(src, /savedStarts/)
+  assert.doesNotMatch(src, /processTurn/)
+  // Legacy keys collapseWork/turnTimes/liveStarts are never erased by migration so old Zephyr can roll back.
+  assert.match(src, /collapseWork: 'collapseWork'/)
+  assert.doesNotMatch(src, /storage\.set\([^\n]*['"](turnTimes|liveStarts)['"]/)
 })
 
 test('ambient agent-state lighting uses one-shot animations and mirrors active/background states cleanly', () => {
@@ -350,80 +255,85 @@ test('ambient agent-state lighting uses one-shot animations and mirrors active/b
   assert.match(src, /skyFrameHooks\.delete\(stepBreath\)/)
 })
 
-test('focus mode registers Cmd/Ctrl+. keybind, hides chrome in MOTION_CSS, and cleans up on dispose', () => {
-  assert.match(src, /id:\s*'zephyr\.focusMode'[\s\S]*?defaults:\s*\['mod\+\.'\]/)
-  assert.match(src, /html\[data-zf-focus='on'\][^\{]*\[data-slot='sidebar'\]/)
-  assert.match(src, /html\[data-zf-focus='on'\][^\{]*\[role='tablist'\]:has\(\[role='tab'\]\[data-tree-tab\]\)/)
-  assert.match(src, /html\[data-zf-focus='on'\][^\{]*footer\[data-slot='statusbar'\]/)
+test('focus mode uses unassigned defaults:[], supports Portal pane-tab lights, hides chrome in MOTION_CSS, and cleans up on dispose', () => {
+  assert.match(src, /id:\s*'zephyr\.focusMode'[\s\S]*?defaults:\s*\[\]/)
+  assert.doesNotMatch(src, /mod\+\./)
+  assert.match(src, /html\[data-shell='portal'\]\[data-zf-focus='on'\] :is\(\[data-zone-pane='sessions'\], \[data-slot='portal-status-bar'\]/)
+  assert.match(src, /html\[data-zf-focus='on'\]|html\[data-shell='portal'\]\[data-zf-focus='on'\]/)
   assert.match(src, /#zf-focus-pill/)
-  assert.match(src, /label:\s*'Ambient agent lighting'/)
-  assert.match(src, /label:\s*'Focus mode'/)
+  assert.match(src, /label:\s*'Ambient status lights'/)
 
-  // Behavioral check: syncAgentState drives surface + tab states, and applyFocusMode mounts/removes the pill
+  const prevDoc = globalThis.document
+  const prevWin = globalThis.window
   const { doc, makeEl } = makeMockDom()
-  const surface = makeEl('div', { 'data-chat-surface': 'true' })
-  const group = makeEl('div', { 'data-slot': 'aui_response-group' })
-  const root = makeEl('div', { 'data-slot': 'aui_assistant-message-root' })
-  const content = makeEl('div', { 'data-slot': 'aui_assistant-message-content' })
-  const toggle = makeEl('button', { class: 'zephyr-work-summary', 'data-live': 'true' })
-  content.appendChild(toggle); root.appendChild(content); group.appendChild(root); surface.appendChild(group)
-  doc.body.appendChild(surface)
+  globalThis.document = doc
+  globalThis.window = { setTimeout, clearTimeout }
 
-  const tabA = makeEl('div', { role: 'tab', 'data-tree-tab': 's1', 'aria-selected': 'true' })
-  tabA.appendChild(makeEl('span', { class: 'truncate' }, 'Active chat'))
-  const tabB = makeEl('div', { role: 'tab', 'data-tree-tab': 's2', 'aria-selected': 'false' })
-  tabB.appendChild(makeEl('span', { class: 'truncate' }, 'Worker chat'))
+  const surface = makeEl('div', { 'data-chat-surface': 'true' })
+  doc.body.appendChild(surface)
+  // Portal tabs carry BOTH data-tree-tab and data-slot="pane-tab"; ambient light must NOT skip them!
+  const tabA = makeEl('div', { role: 'tab', 'data-tree-tab': 'workspace', 'data-slot': 'pane-tab', 'aria-selected': 'true' })
+  const tabB = makeEl('div', { role: 'tab', 'data-tree-tab': 'session-tile:s2', 'data-slot': 'pane-tab', 'aria-selected': 'false' })
   doc.body.appendChild(tabA); doc.body.appendChild(tabB)
 
-  const sidebar = makeEl('div', { 'data-slot': 'sidebar-content' })
-  const sideRow = makeEl('div', { 'data-slot': 'sidebar-menu-item' })
-  const dot = makeEl('span', { role: 'status', class: 'bg-ui-accent' })
-  sideRow.appendChild(dot); sideRow.appendChild(makeEl('span', { class: 'truncate' }, 'Worker chat'))
-  sidebar.appendChild(sideRow); doc.body.appendChild(sidebar)
+  try {
+    host.state.focusedSessionId.set('s1')
+    host.state.focusedStoredSessionId.set('s1')
+    host.state.busy.set(true)
+    host.state.busyBySession.set({ s1: true, s2: true })
 
-  const put = (el, name, value) => { if (el && el.getAttribute(name) !== value) el.setAttribute(name, value) }
-  const atom = v => ({ get: () => v, set: x => { v = x } })
-  const skyFrameHooks = new Set()
-  const agentSlice = slice('const prevSurfaceState = new WeakMap()', '// Live work tiles count up once a second')
-  const focusSlice = slice('let syncFocusLayout = () => {}', '    if (typeof window !== \'undefined\') {\n      let lastFocusKeybind')
-  const runControllers = new Function(
-    'document', 'performance', 'put', 'atom', 'skyFrameHooks', 'agentLight', 'motion', 'reducedMotion',
-    'ASSISTANT_ROOT', 'groupContainerOf', 'partsOf', 'isWaitingTurn', 'isStreamingRoot', 'setTimeout', 'clearTimeout',
-    `const syncFocusLayout_stub = 0; ${focusSlice}; ${agentSlice}; return { applyFocusMode, toggleFocusMode, focusMode, syncAgentState, clearAgentAttrs, stepBreath }`
-  )
-  const ctl = runControllers(
-    doc, { now: () => 500 }, put, atom, skyFrameHooks, atom(true), atom(true), () => false,
-    "[data-slot='aui_assistant-message-root']", el => el.closest("[data-slot='aui_response-group']"),
-    g => g.querySelectorAll("[data-slot='aui_assistant-message-root']").map(r => ({ root: r, content: r.querySelector("[data-slot='aui_assistant-message-content']") })),
-    g => Boolean(g.querySelector("[data-slot='tool-approval-card']")),
-    () => false, () => 1, () => {}
-  )
+    const atom = v => ({ get: () => v, set: x => { v = x } })
+    const agentCtl = createAgentLightController({
+      agentLight: atom(true),
+      motion: atom(true),
+      reducedMotion: () => false,
+      isDisposed: () => false,
+    })
+    agentCtl.apply(true)
+    assert.equal(surface.getAttribute('data-zf-agent'), 'working')
+    assert.equal(tabA.getAttribute('data-zf-tab-state'), 'working')
+    assert.equal(tabB.getAttribute('data-zf-tab-state'), 'working')
 
-  ctl.syncAgentState()
-  assert.equal(surface.getAttribute('data-zf-agent'), 'working')
-  assert.equal(tabA.getAttribute('data-zf-tab-state'), 'working')
-  assert.equal(tabB.getAttribute('data-zf-tab-state'), 'working')
+    // Approval card distinguishes attention state without blocking interaction
+    const approval = makeEl('div', { 'data-slot': 'tool-approval-card' })
+    surface.appendChild(approval)
+    agentCtl.sync()
+    assert.equal(surface.getAttribute('data-zf-agent'), 'attention')
+    approval.remove()
 
-  // Background tab finishes -> transitions to done; active tab shows settled sweep
-  toggle.removeAttribute('data-live')
-  dot.remove()
-  ctl.syncAgentState()
-  assert.equal(surface.getAttribute('data-zf-agent'), null)
-  assert.equal(surface.getAttribute('data-zf-agent-settled'), 'true')
-  assert.equal(tabB.getAttribute('data-zf-tab-state'), 'done')
+    // Background tab finishes -> transitions to done; active tab settles
+    host.state.busy.set(false)
+    host.state.busyBySession.set({})
+    agentCtl.sync()
+    assert.equal(surface.getAttribute('data-zf-agent'), null)
+    assert.equal(surface.getAttribute('data-zf-agent-settled'), 'true')
+    assert.equal(tabB.getAttribute('data-zf-tab-state'), 'done')
 
-  // Selecting tabB clears its done badge
-  tabA.setAttribute('aria-selected', 'false')
-  tabB.setAttribute('aria-selected', 'true')
-  ctl.syncAgentState()
-  assert.equal(tabB.getAttribute('data-zf-tab-state'), null)
-
-  // Focus mode toggles root attribute + exit pill
-  ctl.toggleFocusMode()
-  assert.equal(doc.documentElement.dataset.zfFocus, 'on')
-  const pill = doc.getElementById('zf-focus-pill')
-  assert.ok(pill)
-  pill.click()
-  assert.equal('zfFocus' in doc.documentElement.dataset, false)
-  assert.equal(doc.getElementById('zf-focus-pill'), null)
+    // Focus mode controller: unassigned default, Escape exit, dialog guard, and clean dispose
+    const registered = []
+    const focusCtl = createFocusModeController({
+      ctx: { register: r => registered.push(r) },
+      atom,
+      onToggleChange: () => {},
+      isDisposed: () => false,
+    })
+    assert.deepEqual(registered.find(r => r.id === 'keybind.focusMode').data.defaults, [])
+    assert.equal(doc.documentElement.dataset.zfFocus, undefined)
+    focusCtl.toggleFocus()
+    assert.equal(doc.documentElement.dataset.zfFocus, 'on')
+    const pill = doc.getElementById('zf-focus-pill')
+    assert.ok(pill)
+    pill.click()
+    assert.equal(doc.documentElement.dataset.zfFocus, undefined)
+    focusCtl.toggleFocus()
+    focusCtl.dispose()
+    assert.equal(doc.documentElement.dataset.zfFocus, undefined)
+    assert.equal(doc.getElementById('zf-focus-pill'), null)
+    agentCtl.dispose()
+  } finally {
+    host.state.busy.set(false)
+    host.state.busyBySession.set({})
+    globalThis.document = prevDoc
+    globalThis.window = prevWin
+  }
 })

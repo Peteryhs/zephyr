@@ -9,18 +9,14 @@ import { readFileSync } from 'node:fs'
 
 const src = readFileSync(new URL('../plugin.js', import.meta.url), 'utf8').replace(/\r\n/g, '\n')
 const css = () => {
-  const start = src.indexOf('const skyStyleFor =')
+  const start = src.indexOf('const portalBackdropCss =')
   const end = src.indexOf('// ══ §5b', start)
   return src.slice(start, end)
 }
 
-test('every app radius utility shares Zephyr’s scale', () => {
-  assert.match(src, /--radius-scalar: \.75;/, 'Tailwind radii stay at the app’s 2.4-6.4px without this')
-  assert.match(src, /--zf-r-3: 12px;/, 'cards are 12px')
-  assert.match(src, /--zf-r-4: 16px;/, 'sheets are 16px')
-  assert.match(src, /--zf-radius: var\(--zf-r-3\);/, 'the card alias is the 12px step')
-  assert.match(src, /--zf-radius-lg: var\(--zf-r-4\);/, 'the sheet alias is the 16px step')
-  // No card may fall back to the pre-pass 0.6rem/0.9rem pair.
+test('Zephyr defines its own plugin radius tokens without overriding host Tailwind radius utilities', () => {
+  assert.doesNotMatch(src, /--radius-scalar:/, 'global --radius-scalar override is retired for Portal')
+  assert.match(src, /--zf-radius: 12px; --zf-radius-lg: 16px;/, 'cards use 12px and sheets use 16px')
   assert.doesNotMatch(css(), /--zf-radius(-lg)?: (?:0\.6|0\.9)rem/)
 })
 
@@ -37,15 +33,16 @@ test('night surfaces draw from one neutral ramp, never the blue sky tint', () =>
   assert.match(block, /--zf-m-solid: \$\{cssRgb\(zf\.tint\)\}/, 'the matte step follows the same tint/grey')
 })
 
-test('the command well and the approval card are on the surface ladder', () => {
-  assert.match(src, /\[data-slot='dialog-content'\] \[role='region'\]\[data-selectable-text='true'\] \{/)
-  assert.match(src, /background: var\(--zf-well\) !important;/)
-  assert.match(src, /border-radius: var\(--zf-r-2, 8px\) !important;/)
-  assert.match(src, /html body :is\(\[data-slot='card-stack-surface'\], \[data-slot='card-stack-edge'\]\)\[class\] \{/)
-  assert.match(src, /\[data-slot='tool-approval-card'\] > pre \{/)
+test('Portal and Classic approval, clarify, code and diff cards inherit surface ladder tokens', () => {
+  const block = css()
+  assert.match(block, /\[data-slot='tool-approval-card'\], \[data-slot='clarify-inline'\], \[data-slot='code-card'\], \[data-slot='file-diff-panel'\]/)
+  assert.match(block, /background: var\(--zf-glass\);/)
+  assert.match(block, /border-color: var\(--zf-edge\);/)
+  assert.match(block, /\[data-slot='composer-surface'\]/)
+  assert.match(block, /\[data-slot='dialog-content'\], \[data-slot='alert-dialog-content'\], \[data-slot='sheet-content'\]/)
 })
 
-test('Zephyr’s own cards opt out of the generic control radius', () => {
-  assert.match(src, /button:not\(\[class\*='rounded-full'\]\):not\(\[class\*='zf-'\]\)/)
-  assert.match(src, /\[role='button'\]:not\(\[class\*='rounded-full'\]\):not\(\[class\*='zf-'\]\)/)
+test('Zephyr leaves native button/input focus rings and form controls untouched', () => {
+  assert.doesNotMatch(src, /button:not\(\[class\*='rounded-full'\]\):not\(\[class\*='zf-'\]\)/)
+  assert.doesNotMatch(src, /outline:\s*none\s*!important/)
 })

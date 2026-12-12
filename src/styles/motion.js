@@ -1,0 +1,113 @@
+// ══ §5b APP MOTION (Zephyr-owned UI transitions, ambient lights & focus) ═══
+
+// Scoped strictly to Zephyr-owned surfaces (focus exit pill, ambient composer
+// and tab lights, shelf, drawer, home cards). Hermes owns menus, tooltips,
+// dialogs, transcript disclosure, and session switch transitions.
+export const MOTION_CSS = [
+  // ── [motion:tokens] ─────────────────────────────────────────────────────
+  ':root {',
+  '  --zf-ease: cubic-bezier(0.22, 1, 0.36, 1);',
+  '  --zf-ease-out: cubic-bezier(0.16, 1, 0.3, 1);',
+  '  --zf-t-1: 140ms;',
+  '  --zf-t-2: 200ms;',
+  '  --zf-t-3: 280ms;',
+  '}',
+  "html[data-zephyr-motion='off'] {",
+  '  --zf-t-1: 1ms;',
+  '  --zf-t-2: 1ms;',
+  '  --zf-t-3: 1ms;',
+  '}',
+  '@media (prefers-reduced-motion: reduce) {',
+  '  :root {',
+  '    --zf-t-1: 1ms;',
+  '    --zf-t-2: 1ms;',
+  '    --zf-t-3: 1ms;',
+  '  }',
+  '}',
+  // ── Ambient agent-state lighting (composer + session tabs) ──────────────
+  // Uses both color and distinct non-color border/geometry cues (solid top bar
+  // for working, double/dashed pattern + corner marker for approval/attention,
+  // underline bar for done) so state stays distinguishable without color/motion.
+  "html[data-zf-agent-light='on'] [data-chat-surface] [data-slot='composer-surface'] {",
+  '  position: relative;',
+  '}',
+  "html[data-zf-agent-light='on'] [data-chat-surface] [data-slot='composer-surface']::after {",
+  "  content: ''; position: absolute; inset: 0; border-radius: inherit; pointer-events: none; z-index: 3;",
+  '  opacity: 0; transition: opacity var(--zf-t-3) var(--zf-ease);',
+  '}',
+  "html[data-zf-agent-light='on'] [data-chat-surface][data-zf-agent='working'] [data-slot='composer-surface']::after {",
+  '  opacity: var(--zf-work-breath, 0.9);',
+  '  box-shadow: inset 0 2px 0 color-mix(in srgb, var(--zf-accent, #60a5fa) 85%, transparent), inset 0 0 0 1px color-mix(in srgb, var(--zf-accent, #60a5fa) 32%, transparent);',
+  '}',
+  "html[data-zf-agent-light='on'] [data-chat-surface][data-zf-agent='attention'] [data-slot='composer-surface']::after {",
+  '  opacity: 1;',
+  '  border: 1.5px dashed rgba(234, 179, 8, 0.78);',
+  '  box-shadow: inset 0 0 0 1px rgba(234, 179, 8, 0.35), 0 0 12px rgba(234, 179, 8, 0.14);',
+  '}',
+  '@keyframes zf-agent-settle {',
+  '  0% { opacity: 0; transform: scaleX(0.35); }',
+  '  35% { opacity: 0.95; transform: scaleX(0.85); }',
+  '  100% { opacity: 0; transform: scaleX(1); }',
+  '}',
+  "html[data-zf-agent-light='on']:not([data-zephyr-motion='off']) [data-chat-surface][data-zf-agent-settled='true'] [data-slot='composer-surface']::after {",
+  '  background: linear-gradient(90deg, transparent 10%, color-mix(in srgb, var(--zf-accent, #93c5fd) 65%, white) 50%, transparent 90%) no-repeat 0 0 / 100% 1.5px;',
+  '  transform-origin: 50% 0;',
+  '  animation: zf-agent-settle var(--zf-t-3) var(--zf-ease-out) 1 both;',
+  '}',
+  '@media (prefers-reduced-motion: reduce) {',
+  "  html[data-zf-agent-light='on'] [data-chat-surface][data-zf-agent-settled='true'] [data-slot='composer-surface']::after { animation-name: none !important; }",
+  '}',
+  // Session tabs across Portal and Classic (includes tabs with data-slot="pane-tab").
+  "html[data-zf-agent-light='on'] [role='tab'][data-tree-tab]:not([data-zf-arc-col] *)[data-zf-tab-state] {",
+  '  position: relative;',
+  '}',
+  "html[data-zf-agent-light='on'] [role='tab'][data-tree-tab]:not([data-zf-arc-col] *)[data-zf-tab-state]::after {",
+  "  content: ''; position: absolute; left: 10px; right: 10px; bottom: 2px; height: 2px; border-radius: 9999px; pointer-events: none;",
+  '  opacity: 0; transition: opacity var(--zf-t-2) var(--zf-ease);',
+  '}',
+  "html[data-zf-agent-light='on'] [role='tab'][data-tree-tab]:not([data-zf-arc-col] *)[data-zf-tab-state='working']::after {",
+  '  opacity: var(--zf-work-breath, 0.85); background: var(--zf-accent, #60a5fa);',
+  '}',
+  "html[data-zf-agent-light='on'] [role='tab'][data-tree-tab]:not([data-zf-arc-col] *)[data-zf-tab-state='attention']::after {",
+  '  opacity: 1; height: 3px;',
+  '  background: repeating-linear-gradient(90deg, #eab308 0 4px, transparent 4px 6px);',
+  '}',
+  "html[data-zf-agent-light='on'] [role='tab'][data-tree-tab]:not([data-zf-arc-col] *)[data-zf-tab-state='attention'] {",
+  '  background: rgba(234, 179, 8, 0.12) !important;',
+  '}',
+  "html[data-zf-agent-light='on'] [role='tab'][data-tree-tab]:not([data-zf-arc-col] *)[data-zf-tab-state='done']::after {",
+  '  opacity: 0.9; background: #34d399; left: 14px; right: 14px;',
+  '}',
+  // ── Preserved 46rem reading width opt-in (active regardless of theme/chrome) ──
+  "html[data-shell='portal'][data-zephyr-margins='spacious'] [data-chat-surface] {",
+  '  --portal-conversation-width: min(46rem, 100%);',
+  '}',
+  "html:not([data-shell='portal'])[data-zephyr-margins='spacious'] :is([data-slot='aui_thread-content'], [data-slot='composer-bounds']) {",
+  '  max-width: min(46rem, 100%); margin-inline: auto;',
+  '}',
+  // ── Focus / reading mode chrome suppression + exit control ─────────────
+  "html[data-shell='portal'][data-zf-focus='on'] :is([data-zone-pane='sessions'], [data-slot='portal-status-bar'], #zf-arc-hot, #zf-mode-btn) { display: none !important; }",
+  "html[data-shell='portal'][data-zf-focus='on'] [role='tablist']:has([role='tab'][data-tree-tab]:not([data-zone-pane='sessions'] *)) { display: none !important; }",
+  "html:not([data-shell='portal'])[data-zf-focus='on'] :is([data-zf-arc-col], [data-slot='sidebar'], #zf-arc-hot, #zf-mode-btn, footer[data-slot='statusbar']) { display: none !important; }",
+  "html:not([data-shell='portal'])[data-zf-focus='on'] [role='tablist']:has([role='tab'][data-tree-tab]) { display: none !important; }",
+  '#zf-focus-pill {',
+  '  display: none; position: fixed; top: 10px; right: 14px; z-index: 60;',
+  '  align-items: center; gap: 6px; padding: 5px 12px; border-radius: 9999px;',
+  '  font-size: 11px; font-weight: 500; line-height: 1.4; cursor: pointer;',
+  '  color: var(--zf-ink-0, var(--ui-text-primary, #f8fafc));',
+  '  background: var(--zf-glass-strong, rgba(16, 18, 26, 0.86));',
+  '  border: 1px solid var(--zf-edge-strong, rgba(255, 255, 255, 0.22));',
+  '  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.28);',
+  '  opacity: 0.72; transition: opacity var(--zf-t-2) var(--zf-ease), background-color var(--zf-t-2) var(--zf-ease);',
+  '}',
+  "html[data-zf-focus='on'] #zf-focus-pill { display: inline-flex; }",
+  '#zf-focus-pill:hover, #zf-focus-pill:focus-visible { opacity: 1; outline: 2px solid var(--zf-accent, #9dc4e8); outline-offset: 2px; }',
+].join('\n')
+
+export const ensureMotionStyle = () => {
+  if (typeof document === 'undefined' || document.getElementById('zephyr-motion-style')) return
+  const el = document.createElement('style')
+  el.id = 'zephyr-motion-style'
+  el.textContent = MOTION_CSS
+  document.head.appendChild(el)
+}

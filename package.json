@@ -5,6 +5,7 @@
   "type": "module",
   "description": "Zephyr: a better UI for Hermes Agent, lit by the real sky",
   "scripts": {
+    "build": "node scripts/build.mjs",
     "build:sky": "node scripts/build-sky.mjs",
     "build:recents": "node scripts/build-recents.mjs",
     "check": "node scripts/check.mjs",

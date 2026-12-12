@@ -215,7 +215,8 @@ void main(){
     c=mix(c,rainTint,sat(shaft*fade*.55*uPrecip.x*uShaft.x));
     c=mix(c,snowTint,sat(shaft*fade*.60*uPrecip.y*uShaft.x));
   }
-  float auroraGate=uAurora*smoothstep(.18,.42,uNight)*(1.0-uDeck);
+  // Aurora is an explicitly selected night scene, even during polar summer.
+  float auroraGate=uAurora*(1.0-uDeck);
   if(auroraGate>.001){
     float X=uv.x*uRes.x/uRes.y,W=uRes.x/uRes.y,y=uv.y;
     // deep navy overhead, a lighter blue toward the horizon

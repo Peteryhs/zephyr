@@ -1,33 +1,66 @@
 import { host } from '@hermes/plugin-sdk'
 
-// A clipped, non-interactive ornament inside the focused pane. Its small alpha
-// and margin placement leave the reading column and the composer undisturbed.
+// Keep colour near the pane edge and away from the centre of the reading column.
+const DRIFT_MS = 16000
 const ATMOSPHERE_CSS = `
-.zf-atmosphere { position:absolute; inset:0; overflow:hidden; pointer-events:none; z-index:0; opacity:0; transition:opacity 1.6s ease; }
+.zf-atmosphere { position:absolute; inset:0; overflow:hidden; pointer-events:none; z-index:0; opacity:0; mask-image:linear-gradient(90deg, black 16%, transparent 44%); }
 .zf-atmosphere::before, .zf-atmosphere::after { content:''; position:absolute; pointer-events:none; }
-.zf-atmosphere[data-scene='sky']::before, .zf-atmosphere[data-scene='sky']::after { left:-7%; top:16%; width:39%; height:9%; border-top:2px solid var(--zf-atmosphere-color); border-radius:50% 75% 0 0; transform:rotate(-8deg); filter:blur(.7px); mask-image:linear-gradient(90deg,transparent,black 42%,transparent); }
-.zf-atmosphere[data-scene='sky']::after { top:19%; left:-11%; width:35%; border-top-width:1px; transform:rotate(-4deg); }
-.zf-atmosphere[data-scene='aurora']::before { left:-8%; top:5%; width:29%; height:47%; border-radius:15% 70% 45% 20%; background:linear-gradient(108deg, transparent 30%, #8fdcc8 47%, #a39ad7 51%, transparent 65%); filter:blur(8px); transform:skewX(-12deg); }
-.zf-atmosphere[data-scene='aurora']::after { left:8%; top:11%; width:2px; height:26%; background:linear-gradient(transparent, #b3a2dd, transparent); filter:blur(2px); transform:rotate(14deg); }
-.zf-atmosphere[data-scene='backwater']::before, .zf-atmosphere[data-scene='backwater']::after { left:4%; top:68%; width:18%; height:2px; background:linear-gradient(90deg, transparent, #d49a60 18% 42%, transparent 42% 58%, #d49a60 58% 78%, transparent); filter:blur(1px); }
-.zf-atmosphere[data-scene='backwater']::after { left:9%; top:72%; width:12%; }
-.zf-atmosphere[data-scene='glass']::before { left:0; top:12%; width:9%; height:55%; background:linear-gradient(90deg, #d7ae70, transparent); filter:blur(7px); }
-.zf-atmosphere[data-scene='custom']::before { left:0; top:22%; width:16%; height:22%; background:radial-gradient(ellipse at left, var(--zf-accent, #9dc4e8), transparent 72%); filter:blur(5px); }
-.zf-atmosphere[data-state='attention']::before { left:var(--zf-attention-left, 0px); top:var(--zf-attention-top, 20%); width:30px; height:75px; border:0; border-radius:50%; transform:none; background:radial-gradient(ellipse, var(--zf-attention-color, #e8bc81), transparent 70%); filter:blur(5px); animation:none; }
+.zf-atmosphere[data-scene='sky']::before, .zf-atmosphere[data-scene='sky']::after {
+  left:-8%; top:16%; width:40%; height:10%; border-top:2px solid var(--zf-atmosphere-color);
+  border-radius:50% 75% 0 0; transform:rotate(-8deg); filter:blur(.65px);
+  box-shadow:inset 0 7px 12px -10px var(--zf-atmosphere-color);
+  mask-image:linear-gradient(90deg,transparent,black 42%,transparent), linear-gradient(black 18%,transparent 72%);
+  mask-composite:intersect;
+  --zf-drift:34% -16%;
+}
+.zf-atmosphere[data-scene='sky']::after {
+  top:19%; left:-11%; width:36%; border-top-width:1px; transform:rotate(-4deg); --zf-drift:22% 8%;
+}
+.zf-atmosphere[data-scene='aurora']::before, .zf-atmosphere[data-scene='aurora']::after {
+  left:-9%; top:-4%; width:37%; height:59%; transform:skewX(-12deg);
+  background:linear-gradient(108deg, transparent 22%, #49e7bc 43%, #90ffe2 47%, #ae8aff 54%, transparent 73%);
+  mask-image:linear-gradient(transparent, black 32% 52%, transparent);
+  filter:blur(8px); --zf-drift:26% -8%;
+}
+.zf-atmosphere[data-scene='aurora']::after {
+  left:2%; top:4%; width:24%; height:42%; background:linear-gradient(105deg, transparent 38%, #bd99ff 50%, transparent 60%);
+  filter:blur(5px); --zf-drift:14% 12%;
+}
+.zf-atmosphere[data-scene='backwater']::before, .zf-atmosphere[data-scene='backwater']::after {
+  left:3%; top:68%; width:20%; height:2px;
+  background:linear-gradient(90deg, transparent, #ffa654 20%, #ffda94 34%, transparent 45% 53%, #ffae66 65%, transparent);
+  filter:blur(.65px); --zf-drift:34% -4px;
+}
+.zf-atmosphere[data-scene='backwater']::after { left:10%; top:71%; width:15%; --zf-drift:-32% 4px; }
+.zf-atmosphere[data-scene='glass']::before {
+  left:0; top:6%; width:16%; height:52%; transform-origin:left;
+  background:radial-gradient(ellipse at left, #ffcf79, #e99047 33%, transparent 72%); --zf-drift:0 40%;
+}
+.zf-atmosphere[data-scene='custom']::before {
+  left:0; top:24%; width:22%; height:36%; transform-origin:left;
+  background:radial-gradient(ellipse at left, color-mix(in srgb, var(--zf-accent, #9dc4e8) 78%, white), var(--zf-accent, #9dc4e8) 30%, transparent 72%);
+  --zf-drift:0 -46%;
+}
+.zf-atmosphere[data-state='attention'] { mask-image:none; }
+.zf-atmosphere[data-state='attention']::before { left:var(--zf-attention-left, 0px); top:var(--zf-attention-top, 20%); width:30px; height:75px; border:0; border-radius:50%; transform:none; mask-image:none; box-shadow:none; background:radial-gradient(ellipse, var(--zf-attention-color, #e8bc81), transparent 70%); filter:blur(5px); animation:none; }
 .zf-atmosphere[data-state='attention']::after { display:none; }
-.zf-atmosphere[data-scene='sky'] { --zf-drift: 22% 9%; }
-.zf-atmosphere[data-scene='aurora'] { --zf-drift: 12% -2%; --zf-fold:1.18 .92; }
-.zf-atmosphere[data-scene='backwater'] { --zf-drift: 9% 3px; --zf-fold:1.25 1; }
-.zf-atmosphere[data-scene='backwater']::after { --zf-drift: -9% -3px; }
-.zf-atmosphere[data-scene='glass'] { --zf-drift: 3% 16%; }
-.zf-atmosphere[data-moving='true']::before, .zf-atmosphere[data-moving='true']::after { animation:zf-atmosphere-drift var(--zf-duration,16s) ease-out both; }
-.zf-atmosphere[data-state='waiting']::before, .zf-atmosphere[data-state='waiting']::after { animation-play-state:paused; }
-@keyframes zf-atmosphere-drift { to { translate:var(--zf-drift,8px 4px); scale:var(--zf-fold,1); } }
+
+/* Gather during the wait. The independent translation starts on the first reply. */
+.zf-atmosphere:is([data-moving='true'],[data-moving='settling'])::before,
+.zf-atmosphere:is([data-moving='true'],[data-moving='settling'])::after {
+  animation:zf-atmosphere-gather 3s ease-out both,
+    zf-atmosphere-drift var(--zf-duration,${DRIFT_MS}ms) cubic-bezier(.18,.65,.32,1) both;
+  animation-play-state:running, var(--zf-drift-state, running);
+}
+.zf-atmosphere[data-state='waiting'] { --zf-drift-state:paused; }
+.zf-atmosphere[data-moving='settling']::before, .zf-atmosphere[data-moving='settling']::after { animation-play-state:paused; }
+@keyframes zf-atmosphere-gather { from { scale:.68 .82; } to { scale:1; } }
+@keyframes zf-atmosphere-drift { to { translate:var(--zf-drift); } }
 .zf-atmosphere-sample { --zf-duration:4s; position:relative; height:6rem; overflow:hidden; border-radius:10px; background:var(--zf-m-solid,#121722); }
 .zf-atmosphere-sample .zf-atmosphere { inset:0 -50% 0 0; }
 @media (prefers-reduced-motion:reduce) { .zf-atmosphere { transition:none !important; } .zf-atmosphere::before, .zf-atmosphere::after { animation:none !important; } }
 `
-const atmosphereColors = { dawn: '#b5a6d5', sunrise: '#e5ad91', day: '#789cba', dusk: '#bf8869', night: '#788da9' }
+const atmosphereColors = { dawn: '#d8b8ff', sunrise: '#ffbf98', day: '#89deff', dusk: '#ffa16f', night: '#a1baff' }
 
 export function createAtmosphere({ level, motion, agentLight, sky, appearance, phase, pin, weatherMode, glassAtom, reducedMotion, customEnabled, getWeatherCode }) {
   if (typeof document === 'undefined' || !document.body || !document.head) return { dispose() {}, preview() {} }
@@ -39,6 +72,7 @@ export function createAtmosphere({ level, motion, agentLight, sky, appearance, p
   detail.className = 'zf-atmosphere'; detail.setAttribute('aria-hidden', 'true')
   const state = host?.state || {}
   let disposed = false, delay = null, finish = null, queued = null
+  let remaining = DRIFT_MS, deadline = 0
   let identity = null, previous = 'idle', started = false, motionSpent = false, pane = null
   const get = (atom, fallback) => atom?.get?.() ?? fallback
   const id = () => String(get(state.focusedStoredSessionId, '') || get(state.focusedSessionId, '') || 'new')
@@ -59,14 +93,21 @@ export function createAtmosphere({ level, motion, agentLight, sky, appearance, p
     return look
   }
   const setData = (key, value) => { if (detail.dataset[key] !== value) detail.dataset[key] = value }
-  const render = (mode, card = null) => {
+  // Freeze at the current position through the fade, then release the animations.
+  detail.addEventListener?.('transitionend', event => {
+    if (event.propertyName === 'opacity' && detail.dataset.moving === 'settling') setData('moving', 'false')
+  })
+  const render = (mode, card = null, changed = false) => {
     if (!pane) return
     const kind = scene(), allowed = canShow(), moving = canMove()
     setData('scene', kind)
     setData('state', mode)
     if (started && !moving) motionSpent = true
-    setData('moving', String(allowed && moving && started && !motionSpent && mode !== 'attention'))
-    const transition = moving ? 'opacity 1.6s ease' : 'none'
+    const visible = allowed && (mode === 'attention' || started)
+    const animate = visible && moving && started && !motionSpent
+    const settling = !changed && !visible && moving && allowed && delay === null && ['true', 'settling'].includes(detail.dataset.moving)
+    setData('moving', animate ? 'true' : settling ? 'settling' : 'false')
+    const transition = changed || !moving ? 'none' : visible ? 'opacity .75s ease-out' : 'opacity 1.2s ease'
     if (detail.style.transition !== transition) detail.style.transition = transition
     const color = atmosphereColors[get(pin, null) || get(phase, 'day')] || atmosphereColors.day
     if (detail.style.getPropertyValue('--zf-atmosphere-color') !== color) detail.style.setProperty('--zf-atmosphere-color', color)
@@ -77,12 +118,24 @@ export function createAtmosphere({ level, motion, agentLight, sky, appearance, p
       detail.style.setProperty('--zf-attention-top', `${Math.max(0, rect.top - paneRect.top)}px`)
       detail.style.setProperty('--zf-attention-left', `${Math.max(0, rect.left - paneRect.left - 32)}px`)
     }
-    const visible = allowed && (mode === 'attention' || ((mode === 'waiting' || mode === 'working') && started))
     const expressive = get(level, 'subtle') === 'expressive'
-    // Fine strokes cover far fewer pixels than the broad curtain or glass wash.
+    // Give the narrow strokes more contrast than the broad washes.
     const stroke = (kind === 'sky' || kind === 'backwater') && mode !== 'attention'
-    const opacity = !visible ? '0' : stroke ? (expressive ? '0.16' : '0.08') : (expressive ? '0.055' : '0.025')
+    const opacity = !visible ? '0' : stroke ? (expressive ? '0.48' : '0.28') : (expressive ? '0.24' : '0.13')
     if (detail.style.opacity !== opacity) detail.style.opacity = opacity
+  }
+  // Only spend the drift budget while its CSS animation is running.
+  const syncDrift = mode => {
+    if (started && mode === 'working') {
+      if (finish !== null) return
+      deadline = Date.now() + remaining
+      finish = setTimeout(() => {
+        finish = null; started = false; render(previous)
+      }, remaining)
+    } else if (finish !== null) {
+      remaining = Math.max(0, deadline - Date.now())
+      clear(finish); finish = null
+    }
   }
   const sync = () => {
     if (disposed) return
@@ -91,26 +144,22 @@ export function createAtmosphere({ level, motion, agentLight, sky, appearance, p
     if (pane !== newPane) { pane = newPane; if (pane) pane.appendChild(detail); else detail.remove() }
     const card = pane?.querySelector?.("[data-slot='tool-approval-card'], [data-slot='clarify-inline']") || null
     const next = card ? 'attention' : get(state.awaitingResponse, false) ? 'waiting' : get(state.busy, false) ? 'working' : 'idle'
-    if (changed) {
-      clear(delay); clear(finish); delay = finish = null; started = false
-      previous = next // A focus change never replays a gesture.
-    }
-    identity = nextId
-    if (!changed && (previous === 'idle' || previous === 'attention') && (next === 'waiting' || next === 'working')) {
-      clear(delay)
-      const captured = identity, capturedPane = pane
+    if (changed || next === 'idle' || next === 'attention') {
+      clear(delay); delay = null; started = false
+    } else if (previous === 'idle' || previous === 'attention') {
+      const captured = nextId, capturedPane = pane
       delay = setTimeout(() => {
         delay = null
         if (disposed || id() !== captured || pane !== capturedPane || previous === 'idle' || previous === 'attention') return
-        started = true; motionSpent = false; render(previous)
-        clear(finish)
-        finish = setTimeout(() => { finish = null; started = false; render(previous) }, 16000)
+        started = true; motionSpent = false; remaining = DRIFT_MS
+        syncDrift(previous)
+        render(previous)
       }, 450)
     }
-    if (next === 'attention') { clear(delay); clear(finish); delay = finish = null; started = false }
-    if (next === 'idle' && previous !== 'idle') { clear(delay); clear(finish); delay = finish = null; started = false }
+    identity = nextId
+    syncDrift(next)
     previous = next
-    render(next, card)
+    render(next, card, changed)
   }
   const queueSync = () => { if (queued !== null || disposed) return; queued = setTimeout(() => { queued = null; sync() }, 32) }
   const relevant = node => node?.nodeType === 1 && (node.matches?.("[data-chat-surface], [data-slot='tool-approval-card'], [data-slot='clarify-inline']") || node.querySelector?.("[data-chat-surface], [data-slot='tool-approval-card'], [data-slot='clarify-inline']"))

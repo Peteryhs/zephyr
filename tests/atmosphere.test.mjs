@@ -37,7 +37,7 @@ test('turns wait before appearing, finish once, and cancel on focus changes', as
   try {
     t.state.awaitingResponse.set(true); t.tick(449); assert.equal(t.detail.style.opacity, '0')
     t.state.awaitingResponse.set(false); t.tick(10); assert.equal(t.detail.style.opacity, '0')
-    t.state.busy.set(true); t.tick(450); assert.equal(t.detail.style.opacity, '0.08')
+    t.state.busy.set(true); t.tick(450); assert.equal(t.detail.style.opacity, '0.28')
     t.tick(16000); assert.equal(t.detail.style.opacity, '0')
     t.state.busy.set(false); t.state.awaitingResponse.set(true); t.state.focusedSessionId.set('b'); t.tick(500)
     assert.equal(t.detail.style.opacity, '0'); assert.equal(t.detail.parent, t.surfaceB)
@@ -55,7 +55,7 @@ test('attention is static and scene settings and custom preview are respected', 
     t.opts.appearance.set('custom'); assert.equal(t.detail.style.opacity, '0')
     assert.equal(t.ctl.preview()['data-scene'], 'custom'); assert.equal(t.detail.style.opacity, '0')
     t.tick(3000); assert.equal(t.detail.style.opacity, '0')
-    t.opts.customEnabled.set(true); assert.equal(t.detail.style.opacity, '0.025')
+    t.opts.customEnabled.set(true); assert.equal(t.detail.style.opacity, '0.13')
     t.opts.level.set('off'); assert.equal(t.detail.style.opacity, '0')
   } finally { t.cleanup() }
   assert.equal(t.detail.removed, true)
@@ -72,5 +72,67 @@ test('reduced motion, hidden windows and live storms keep the cue static', async
     document.hidden = true; t.opts.phase.set('day'); assert.equal(t.detail.dataset.moving, 'false')
     document.hidden = false; t.opts.motion.set(false); assert.equal(t.detail.dataset.moving, 'false')
     assert.equal(t.detail.style.transition, 'none')
+  } finally { t.cleanup() }
+})
+
+test('slow first responses and repeated waits preserve the remaining drift time', async () => {
+  const t = await setup({ appearance: atom('aurora') })
+  try {
+    t.state.awaitingResponse.set(true)
+    t.state.busy.set(true)
+    t.tick(30000)
+    assert.equal(t.detail.dataset.state, 'waiting')
+    assert.equal(t.detail.dataset.moving, 'true')
+    assert.equal(t.detail.style.opacity, '0.13')
+    t.state.awaitingResponse.set(false)
+    t.tick(6000)
+    t.state.awaitingResponse.set(true)
+    t.tick(20000)
+    t.state.awaitingResponse.set(false)
+    t.tick(9999)
+    assert.equal(t.detail.dataset.state, 'working')
+    assert.equal(t.detail.style.opacity, '0.13')
+    t.tick(1)
+    assert.equal(t.detail.style.opacity, '0')
+    assert.equal(t.detail.dataset.moving, 'settling')
+    t.opts.phase.set('night')
+    t.tick(1000)
+    assert.equal(t.detail.style.opacity, '0')
+  } finally { t.cleanup() }
+})
+
+test('each scene has two visible levels and respects Off during a reply', async () => {
+  const t = await setup({ customEnabled: atom(true) })
+  try {
+    t.state.busy.set(true)
+    t.tick(450)
+    for (const scene of ['sky', 'aurora', 'backwater', 'glass', 'custom']) {
+      t.opts.glassAtom.set({ tint: scene === 'glass' ? 0.5 : 0 })
+      t.opts.appearance.set(['backwater', 'glass'].includes(scene) ? 'gruvbox' : scene)
+      assert.equal(t.detail.dataset.scene, scene)
+      t.opts.level.set('subtle')
+      const subtle = Number(t.detail.style.opacity)
+      t.opts.level.set('expressive')
+      assert.ok(subtle > 0 && Number(t.detail.style.opacity) > subtle)
+      t.opts.level.set('off')
+      assert.equal(t.detail.style.opacity, '0')
+      assert.equal(t.detail.dataset.moving, 'false')
+    }
+  } finally { t.cleanup() }
+})
+
+test('switching chats clears a visible effect and cancels its deadline', async () => {
+  const t = await setup()
+  try {
+    t.state.busy.set(true); t.tick(5000)
+    t.state.focusedSessionId.set('b')
+    assert.equal(t.detail.style.opacity, '0')
+    assert.equal(t.detail.style.transition, 'none')
+    t.state.busy.set(false); t.state.busy.set(true); t.tick(12000)
+    assert.equal(t.detail.parent, t.surfaceB)
+    assert.equal(t.detail.dataset.moving, 'true')
+    t.state.busy.set(false)
+    assert.equal(t.detail.dataset.moving, 'settling')
+    assert.equal(t.detail.style.opacity, '0')
   } finally { t.cleanup() }
 })

@@ -1429,6 +1429,19 @@ function createSceneSchedule({ atom, storage, currentScene, applyScene, canFade 
   }
 }
 
+/* ── src/dom-changes.js ──────────────────────────────────────────────────── */
+// Check just the inserted/removed subtrees. A streaming text node or an
+// unrelated control should never cause a document-wide query or layout read.
+function changedSubtree(record, selector) {
+  for (const nodes of [record.addedNodes, record.removedNodes]) {
+    for (const node of nodes) {
+      if (node.nodeType !== 1) continue
+      if (node.matches(selector) || (node.firstElementChild && node.querySelector(selector))) return true
+    }
+  }
+  return false
+}
+
 /* ── src/preview-shim.js ─────────────────────────────────────────────────── */
 // ══ §5c INLINE PREVIEW MEASUREMENT (the transcript's HTML widgets) ══════════
 
@@ -3136,6 +3149,41 @@ attribute vec2 aPosition;
 void main(){gl_Position=vec4(aPosition,0.0,1.0);}
 `;
 const UNIFORM_NAMES=['uRes','uDet','uTime','uSceneOffset','uAlpha','uC0','uC1','uC2','uC3','uGlowPos','uGlowCol','uGlow','uGlowSize','uDensity','uWarp','uGrain','uDrift','uPrecip','uShaft','uFog','uMilk','uDeck','uPuff','uNight','uHaze','uSquash','uTint','uRays','uRayLook','uHalo','uHaloLook','uLut','uLutAmt','uTexV','uCirA','uCirB','uSun','uPolar','uAureole','uWhiten','uPurple','uCrep','uLit','uTintHi','uFloorZ','uFloorH','uDogs','uCorona','uAurora'];
+const skyNoise=`float hash(vec2 p){vec3 v=fract(vec3(p.x,p.y,p.x)*.1031);v+=dot(v,v.yzx+33.33);return fract((v.x+v.y)*v.z);}
+float noise(vec2 p){
+  vec2 i=floor(p),f=fract(p),q=f*f*f*(f*(f*6.0-15.0)+10.0);
+  return mix(mix(hash(i),hash(i+vec2(1,0)),q.x),mix(hash(i+vec2(0,1)),hash(i+vec2(1,1)),q.x),q.y);
+}
+mat2 turn(float angle){float c=cos(angle),s=sin(angle);return mat2(c,s,-s,c);}
+float field(vec2 p){
+  float total=0.0,amplitude=.52;
+  for(int i=0;i<4;i++){total+=amplitude*noise(p);p=mat2(.8,.6,-.6,.8)*p*1.9;amplitude*=.5;}
+  return total;
+}
+`;
+// Each curtain has two values that depend only on the column, and two
+// that depend only on the row. Share the equations with the direct path.
+const curtainFields=`
+vec2 curtainColumn(float X,float fk,float t){
+  return vec2(field(vec2(2.0*X+4.0*fk,.008*t)),noise(vec2(14.0*X,fk)));
+}
+vec2 curtainRow(float y,float fk,float t){
+  return vec2(field(vec2(.9*y+3.0*fk,.010*t+fk)),field(vec2(1.5*y-.04*t+5.0*fk,.010*t+2.0*fk)));
+}
+`;
+const CURTAIN_FRAG=`
+precision highp float;
+uniform vec2 uRes;
+uniform float uTime;
+${skyNoise}
+${curtainFields}
+void main(){
+  float fk=floor(gl_FragCoord.y);
+  float X=(gl_FragCoord.x/uRes.x)*uRes.x/uRes.y;
+  float y=gl_FragCoord.x/uRes.y;
+  gl_FragColor=vec4(curtainColumn(X,fk,uTime),curtainRow(y,fk,uTime));
+}
+`;
 const FRAG=`
 precision highp float;
 uniform vec2 uRes;
@@ -3170,17 +3218,11 @@ const float PI=3.141592653589793;
 float sat(float v){return clamp(v,0.0,1.0);}
 float lum(vec3 c){return dot(c,vec3(.299,.587,.114));}
 vec3 screenRGB(vec3 c,vec3 contribution){return c+contribution*(1.0-c);}
-float hash(vec2 p){vec3 v=fract(vec3(p.x,p.y,p.x)*.1031);v+=dot(v,v.yzx+33.33);return fract((v.x+v.y)*v.z);}
-float noise(vec2 p){
-  vec2 i=floor(p),f=fract(p),q=f*f*f*(f*(f*6.0-15.0)+10.0);
-  return mix(mix(hash(i),hash(i+vec2(1,0)),q.x),mix(hash(i+vec2(0,1)),hash(i+vec2(1,1)),q.x),q.y);
-}
-mat2 turn(float angle){float c=cos(angle),s=sin(angle);return mat2(c,s,-s,c);}
-float field(vec2 p){
-  float total=0.0,amplitude=.52;
-  for(int i=0;i<4;i++){total+=amplitude*noise(p);p=mat2(.8,.6,-.6,.8)*p*1.9;amplitude*=.5;}
-  return total;
-}
+${skyNoise}
+${curtainFields}
+#ifdef ZF_CURTAIN_CACHE
+uniform highp sampler2D uCurtains;
+#endif
 vec3 spectral(float x){
   x=sat(x);
   if(x<.25)return mix(vec3(1,.35,.22),vec3(1,.62,.25),x*4.0);
@@ -3384,13 +3426,22 @@ void main(){
       float hi=k==0?1.15:k==1?.90:k==2?1.3:k==3?1.25:1.1;
       // The floor offsets are bounded by ±.05 and ±.02. Outside this range the curtain is zero.
       if(y<=lo-.07||y>=hi+.05)continue;
-      float lo2=lo+.10*(field(vec2(2.0*X+4.0*fk,.008*t))-.5);
+#ifdef ZF_CURTAIN_CACHE
+      vec2 coord=pixel/ZF_CURTAIN_WIDTH;
+      float band=(fk+.5)/5.0;
+      vec2 column=texture2D(uCurtains,vec2(coord.x,band)).xy;
+      vec2 row=texture2D(uCurtains,vec2(coord.y,band)).zw;
+#else
+      vec2 column=curtainColumn(X,fk,t);
+      vec2 row=curtainRow(y,fk,t);
+#endif
+      float lo2=lo+.10*(column.x-.5);
       float h=y-lo2;
-      float env=smoothstep(0.0,.26,h+.04*(noise(vec2(14.0*X,fk))-.5));
+      float env=smoothstep(0.0,.26,h+.04*(column.y-.5));
       if(env==0.0)continue;
       env=pow(env,1.3)*(.55+.45*exp(-max(h,0.0)/.30))*(1.0-smoothstep(hi-.45,hi+.05,y));
       float cx=x0+lean*(y-.5)+(.16+.06*fract(fk*.7))*sin(2.4*y+1.7*fk+.045*t)
-        +.30*(field(vec2(.9*y+3.0*fk,.010*t+fk))-.5)
+        +.30*(row.x-.5)
         // folds that travel up the curtain, deeper when the display is active
         +(.020+.022*storm)*sin(6.0*y-.34*t+2.3*fk)*smoothstep(.1,.5,y);
       float w=(k==3?.25:.085+.05*fract(fk*.37))*(.65+.7*y);
@@ -3406,7 +3457,7 @@ void main(){
         ray=.62+.38*smoothstep(.2,.8,noise(vec2(70.0*angR-.09*t,.8*y+fk-.02*t)))*(.50+.50*noise(vec2(170.0*angR+3.0+.13*t,1.3*y)));
         ray=mix(ray,1.0,smoothstep(.30,.75,h));
       }
-      float hot=.45+.85*smoothstep(.30,.75,field(vec2(1.5*y-.04*t+5.0*fk,.010*t+2.0*fk)));
+      float hot=.45+.85*smoothstep(.30,.75,row.y);
       float breathe=.72+.28*smoothstep(.2,.8,noise(vec2(.05*t+3.7*fk,fk)));
       // bright knots that climb each curtain, a little faster on each one
       float surge=sat(.5+.5*sin(4.2*y+.9*X-(.16+.05*fk)*t+2.7*fk));surge*=surge*surge;
@@ -3444,23 +3495,26 @@ void main(){
     c=c*(1.0-.75*cover)+glow*auroraGate*.92;
     // the land: rolling hills that catch a little of the light, and a spruce line in front
     float edgeW=1.4/uRes.y;
-    float ridge=.055+.120*noise(vec2(2.1*X+2.0,7.0))+.045*noise(vec2(4.7*X,2.0))+.010*noise(vec2(13.0*X,4.0));
-    float gnd=.032+.020*noise(vec2(1.9*X,11.0));
-    float trees=gnd,cw=1.0/40.0,ci=floor(X/cw);
-    float stand=.35+.65*smoothstep(.22,.60,noise(vec2(1.1*X+.5,5.0)));
-    for(int j=-1;j<=1;j++){
-      float id=ci+float(j);
-      float th=(.035+.085*pow(hash(vec2(id,3.7)),1.4))*stand*step(.12,hash(vec2(id,9.1)));
-      float tx=(id+.5+.7*(hash(vec2(id,1.3))-.5))*cw;
-      float u=abs(X-tx)/(.24*th+.0015);
-      // a spruce: a narrow cone with a few drooping tiers
-      float tier=.10*th*abs(fract(7.0*(y-gnd)/max(th,.001))-.5);
-      trees=max(trees,gnd+th*(1.0-u)-tier);
+    // Maximum ridge height is .23 and the tallest spruce reaches .172.
+    if(y<.231+edgeW){
+      float ridge=.055+.120*noise(vec2(2.1*X+2.0,7.0))+.045*noise(vec2(4.7*X,2.0))+.010*noise(vec2(13.0*X,4.0));
+      float gnd=.032+.020*noise(vec2(1.9*X,11.0));
+      float trees=gnd,cw=1.0/40.0,ci=floor(X/cw);
+      float stand=.35+.65*smoothstep(.22,.60,noise(vec2(1.1*X+.5,5.0)));
+      for(int j=-1;j<=1;j++){
+        float id=ci+float(j);
+        float th=(.035+.085*pow(hash(vec2(id,3.7)),1.4))*stand*step(.12,hash(vec2(id,9.1)));
+        float tx=(id+.5+.7*(hash(vec2(id,1.3))-.5))*cw;
+        float u=abs(X-tx)/(.24*th+.0015);
+        // a spruce: a narrow cone with a few drooping tiers
+        float tier=.10*th*abs(fract(7.0*(y-gnd)/max(th,.001))-.5);
+        trees=max(trees,gnd+th*(1.0-u)-tier);
+      }
+      float onRidge=1.0-smoothstep(ridge-edgeW,ridge+edgeW,y),onTrees=1.0-smoothstep(trees-edgeW,trees+edgeW,y);
+      vec3 hill=vec3(.020,.027,.046)+.20*glow*vec3(.30,.50,.46)*smoothstep(ridge-.06,ridge,y);
+      c=mix(c,hill,onRidge*auroraGate*.90);
+      c=mix(c,vec3(.004,.006,.011),onTrees*auroraGate);
     }
-    float onRidge=1.0-smoothstep(ridge-edgeW,ridge+edgeW,y),onTrees=1.0-smoothstep(trees-edgeW,trees+edgeW,y);
-    vec3 hill=vec3(.020,.027,.046)+.20*glow*vec3(.30,.50,.46)*smoothstep(ridge-.06,ridge,y);
-    c=mix(c,hill,onRidge*auroraGate*.90);
-    c=mix(c,vec3(.004,.006,.011),onTrees*auroraGate);
   }
 
   float vignette=length((uv-.5)*vec2(uRes.x/uRes.y,1));
@@ -3617,6 +3671,7 @@ skyState.speed = SKY_SPEED
 
 return {
   FRAG: FRAG,
+  CURTAIN_FRAG,
   VERT: VERT,
   UNIFORM_NAMES: SKY_UNIFORM_NAMES,
   ATTRIB: ATTRIB,
@@ -3858,6 +3913,7 @@ function createSky(opts = {}) {
 
   let program = null
   let fieldProg = null
+  let curtains = null
   try {
     const shader = (type, src) => {
       const s = gl.createShader(type)
@@ -3870,13 +3926,52 @@ function createSky(opts = {}) {
       const pr = gl.createProgram()
       gl.attachShader(pr, shader(gl.VERTEX_SHADER, HS.VERT))
       gl.attachShader(pr, shader(gl.FRAGMENT_SHADER, frag))
+      gl.bindAttribLocation(pr, 0, HS.ATTRIB)
       gl.linkProgram(pr)
       if (!gl.getProgramParameter(pr, gl.LINK_STATUS)) throw new Error(String(gl.getProgramInfoLog(pr)))
       return pr
     }
+    // Five RGBA32F rows, one per curtain. Probe actual renderability before
+    // linking the lookup variant. Older drivers use the same equations inline.
+    if (opts.curtainCache !== false && gl.getExtension?.('OES_texture_float') && gl.getExtension('WEBGL_color_buffer_float')) {
+      const tex = gl.createTexture(), fb = gl.createFramebuffer()
+      try {
+        gl.bindTexture(gl.TEXTURE_2D, tex)
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST)
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST)
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE)
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE)
+        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, QUALITY.balanced.maxSide, 5, 0, gl.RGBA, gl.FLOAT, null)
+        gl.bindFramebuffer(gl.FRAMEBUFFER, fb)
+        gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tex, 0)
+        if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE) {
+          const prog = link(HS.CURTAIN_FRAG)
+          curtains = { tex, fb, prog, res: gl.getUniformLocation(prog, 'uRes'), time: gl.getUniformLocation(prog, 'uTime') }
+        }
+      } catch (err) {
+        opts.onError?.('[zephyr] curtain cache off: ' + err.message)
+      } finally {
+        gl.bindFramebuffer(gl.FRAMEBUFFER, null)
+        gl.bindTexture(gl.TEXTURE_2D, null)
+        if (!curtains) { gl.deleteTexture(tex); gl.deleteFramebuffer(fb) }
+      }
+    }
+    const linkSky = src => {
+      if (curtains) {
+        try { return link('#define ZF_CURTAIN_CACHE 1\n#define ZF_CURTAIN_WIDTH ' + QUALITY.balanced.maxSide + '.0\n' + src) }
+        catch (err) {
+          gl.deleteProgram(curtains.prog)
+          gl.deleteTexture(curtains.tex)
+          gl.deleteFramebuffer(curtains.fb)
+          curtains = null
+          opts.onError?.('[zephyr] using direct curtains: ' + err.message)
+        }
+      }
+      return link(src)
+    }
     if (fieldSrc && opts.fieldCache !== false) {
       try {
-        program = link(fieldSrc)
+        program = linkSky(fieldSrc)
         fieldProg = link('#define ZF_FIELD 1\n' + fieldSrc)
       } catch (err) {
         opts.onError?.('[zephyr] field cache off: ' + err.message)
@@ -3884,7 +3979,7 @@ function createSky(opts = {}) {
         fieldProg = null
       }
     }
-    if (!program) program = link(HS.FRAG)
+    if (!program) program = linkSky(HS.FRAG)
   } catch (err) {
     opts.onError?.('[zephyr] sky shader failed: ' + err.message)
     return null
@@ -3908,6 +4003,11 @@ function createSky(opts = {}) {
     }
   }
 
+  if (curtains) {
+    gl.activeTexture(gl.TEXTURE4)
+    gl.bindTexture(gl.TEXTURE_2D, curtains.tex)
+    gl.uniform1i(gl.getUniformLocation(program, 'uCurtains'), 4)
+  }
   const texel = gl.createTexture()
   gl.activeTexture(gl.TEXTURE1)
   gl.bindTexture(gl.TEXTURE_2D, texel)
@@ -4125,6 +4225,7 @@ function createSky(opts = {}) {
         scene[key] += (want[key] - scene[key]) * k
         moved = true
       } else {
+        if (scene[key] !== want[key]) moved = true
         scene[key] = want[key]
       }
     }
@@ -4154,6 +4255,14 @@ function createSky(opts = {}) {
 
   let uploadedLook = null
   const drawSky = fb => {
+    if (curtains && run.aurora) {
+      gl.bindFramebuffer(gl.FRAMEBUFFER, curtains.fb)
+      gl.viewport(0, 0, Math.max(canvas.width, canvas.height), 5)
+      gl.useProgram(curtains.prog)
+      gl.uniform2f(curtains.res, canvas.width, canvas.height)
+      gl.uniform1f(curtains.time, Math.fround(run.elapsed) + Math.fround(run.curtainOffset))
+      gl.drawArrays(gl.TRIANGLES, 0, 3)
+    }
     gl.bindFramebuffer(gl.FRAMEBUFFER, fb)
     gl.viewport(0, 0, canvas.width, canvas.height)
     gl.useProgram(program)
@@ -4177,6 +4286,12 @@ function createSky(opts = {}) {
     gl.uniform2f(U.uSceneOffset, run.slowT - run.elapsed, run.curtainOffset)
     gl.uniform2f(U.uDriftOff, run.driftOff[0], run.driftOff[1])
     gl.uniform1f(U.uAurora, run.aurora || 0)
+    // The floating-point curtain lookup must be written without blending.
+    if (!fb && run.dim < 1) {
+      gl.enable(gl.BLEND)
+      gl.blendFunc(gl.CONSTANT_COLOR, gl.ZERO)
+      gl.blendColor(run.dim, run.dim, run.dim, 1)
+    }
     gl.drawArrays(gl.TRIANGLES, 0, 3)
   }
   const paint = (skyFresh = true) => {
@@ -4184,11 +4299,6 @@ function createSky(opts = {}) {
     if (fieldA && fieldStale) updateField()
     const sigma = run.blur * canvas.width / Math.max(1, window.innerWidth)
     if (!blurProg || sigma < 0.35) {
-      if (run.dim < 1) {
-        gl.enable(gl.BLEND)
-        gl.blendFunc(gl.CONSTANT_COLOR, gl.ZERO)
-        gl.blendColor(run.dim, run.dim, run.dim, 1)
-      }
       drawSky(null)
       gl.disable(gl.BLEND)
       run.skyInRt = false
@@ -4276,7 +4386,9 @@ function createSky(opts = {}) {
           run.driftOff[1] += run.frame.drift[1] * cloudStep
         }
         stepScene(dt)
-        if (live.fast || run.dirty || !run.frame || t - run.builtAt > BUILD_TTL_MS) build(t)
+        // A pinned sun has no time-dependent CPU changes. Its clouds and
+        // curtains still animate on the GPU, and weather updates mark it dirty.
+        if (live.fast || run.dirty || !run.frame || (!live.hold && t - run.builtAt > BUILD_TTL_MS)) build(t)
         updateField()
       }
       if (resized) paint(true)
@@ -4383,7 +4495,8 @@ function createSky(opts = {}) {
       run.frame = null
       if (!run.contextLost) {
         const lose = gl.getExtension?.('WEBGL_lose_context')
-        for (const t of [rtSky, rtMid, fieldA, fieldB]) if (t) { gl.deleteFramebuffer?.(t.fb); gl.deleteTexture?.(t.tex) }
+        for (const t of [rtSky, rtMid, fieldA, fieldB, curtains]) if (t) { gl.deleteFramebuffer?.(t.fb); gl.deleteTexture?.(t.tex) }
+        if (curtains) gl.deleteProgram(curtains.prog)
         gl.deleteProgram?.(blurProg)
         if (fieldProg) gl.deleteProgram?.(fieldProg)
         gl.deleteBuffer?.(buffer)
@@ -4968,8 +5081,18 @@ function createAgentLightController({ agentLight, motion, reducedMotion, isDispo
   const prevSurfaceState = new WeakMap()
   const tabWasActive = new Set()
   const tabDone = new Set()
-  let breathWorking = false
-  let breathSet = false
+  // Limit style invalidation to the two kinds of control that use this
+  // property. Inheriting it from html also restyled the entire transcript.
+  let lights = new Set()
+  let breath = ''
+  const setBreath = value => {
+    if (value === breath) return
+    breath = value
+    for (const el of lights) {
+      if (value) el.style.setProperty('--zf-work-breath', value)
+      else el.style.removeProperty('--zf-work-breath')
+    }
+  }
   let scheduled = 0
 
   const put = (el, name, value) => {
@@ -4984,9 +5107,8 @@ function createAgentLightController({ agentLight, motion, reducedMotion, isDispo
     document.querySelectorAll?.('[data-zf-tab-state]')?.forEach?.(el => {
       el.removeAttribute?.('data-zf-tab-state')
     })
-    document.documentElement?.style?.removeProperty?.('--zf-work-breath')
-    breathWorking = false
-    breathSet = false
+    setBreath('')
+    lights.clear()
   }
 
   const resolveState = () => {
@@ -5030,14 +5152,16 @@ function createAgentLightController({ agentLight, motion, reducedMotion, isDispo
   const sync = () => {
     if (isDisposed() || !agentLight.get()) return
     const resolved = resolveState()
-    let anyWorking = resolved.focusedState === 'working'
+    const nextLights = new Set()
 
     const surfaces = Array.from(document.querySelectorAll?.('[data-chat-surface]') || [])
     for (const surface of surfaces) {
       const next = surfaceStateOf(surface, resolved)
       const prev = prevSurfaceState.get(surface) || 'idle'
       prevSurfaceState.set(surface, next)
-      if (next === 'working') anyWorking = true
+      if (next === 'working') {
+        for (const composer of surface.querySelectorAll?.("[data-slot='composer-surface']") || []) nextLights.add(composer)
+      }
       if (next === 'idle') {
         if (surface.hasAttribute?.('data-zf-agent')) surface.removeAttribute('data-zf-agent')
         if (prev === 'working' || prev === 'attention') {
@@ -5070,7 +5194,10 @@ function createAgentLightController({ agentLight, motion, reducedMotion, isDispo
         if (resolved.focusedState === 'idle') {
           tab.removeAttribute?.('data-zf-tab-state')
         } else {
-          if (resolved.focusedState === 'working') tabWasActive.add(tabKey)
+          if (resolved.focusedState === 'working') {
+            tabWasActive.add(tabKey)
+            nextLights.add(tab)
+          }
           put(tab, 'data-zf-tab-state', resolved.focusedState)
         }
         continue
@@ -5079,7 +5206,7 @@ function createAgentLightController({ agentLight, motion, reducedMotion, isDispo
       // Background tab state ONLY when proven from host.state.busyBySession!
       const isBgBusy = Boolean(sid && resolved.busyMap && (resolved.busyMap[sid] || resolved.busyMap[tabKey]))
       if (isBgBusy) {
-        anyWorking = true
+        nextLights.add(tab)
         tabWasActive.add(tabKey)
         tabDone.delete(tabKey)
         put(tab, 'data-zf-tab-state', 'working')
@@ -5094,11 +5221,12 @@ function createAgentLightController({ agentLight, motion, reducedMotion, isDispo
       }
     }
 
-    breathWorking = anyWorking
-    if (!anyWorking && breathSet) {
-      document.documentElement?.style?.removeProperty?.('--zf-work-breath')
-      breathSet = false
+    if (breath) {
+      for (const el of lights) if (!nextLights.has(el)) el.style.removeProperty('--zf-work-breath')
+      for (const el of nextLights) if (!lights.has(el)) el.style.setProperty('--zf-work-breath', breath)
     }
+    lights = nextLights
+    if (!lights.size) breath = ''
   }
 
   const queueSync = () => {
@@ -5111,17 +5239,11 @@ function createAgentLightController({ agentLight, motion, reducedMotion, isDispo
 
   const stepBreath = () => {
     if (isDisposed()) return
-    if (!agentLight.get() || !breathWorking || !motion.get() || reducedMotion()) {
-      if (breathSet) {
-        document.documentElement?.style?.removeProperty?.('--zf-work-breath')
-        breathSet = false
-      }
-      return
-    }
+    if (!lights.size) return
+    if (!agentLight.get() || !motion.get() || reducedMotion()) return setBreath('')
     const nowMs = typeof performance !== 'undefined' ? performance.now() : Date.now()
     const v = 0.78 + 0.22 * (0.5 + 0.5 * Math.sin(nowMs * 0.0022))
-    document.documentElement?.style?.setProperty?.('--zf-work-breath', v.toFixed(3))
-    breathSet = true
+    setBreath(v.toFixed(3))
   }
 
   skyFrameHooks.add(stepBreath)
@@ -5136,8 +5258,12 @@ function createAgentLightController({ agentLight, motion, reducedMotion, isDispo
 
   let domObs = null
   if (typeof MutationObserver === 'function' && document.body) {
-    domObs = new MutationObserver(queueSync)
-    domObs.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['aria-selected'] })
+    const relevant = "[data-chat-surface], [data-slot='composer-surface'], [data-slot='tool-approval-card'], [data-slot='clarify-inline'], [role='tab'][data-tree-tab]"
+    domObs = new MutationObserver(records => {
+      if (scheduled || !agentLight.get()) return
+      if (records.some(r => r.type === 'attributes' ? r.target.matches(relevant) : changedSubtree(r, relevant))) queueSync()
+    })
+    domObs.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['aria-selected', 'data-session-id', 'data-stored-session-id', 'data-tree-tab'] })
   }
 
   const apply = on => {
@@ -5243,9 +5369,10 @@ function createAtmosphere({ level, motion, agentLight, sky, appearance, weatherM
     sync()
   }
   const queueSync = () => { if (queued !== null || disposed) return; queued = setTimeout(() => { queued = null; sync() }, 32) }
-  const relevant = node => node?.nodeType === 1 && (node.matches?.("[data-chat-surface], [data-slot='tool-approval-card'], [data-slot='clarify-inline']") || node.querySelector?.("[data-chat-surface], [data-slot='tool-approval-card'], [data-slot='clarify-inline']"))
+  const relevant = "[data-chat-surface], [data-slot='tool-approval-card'], [data-slot='clarify-inline']"
   const observer = typeof MutationObserver === 'function' ? new MutationObserver(records => {
-    if (records.some(r => r.type === 'attributes' || [...r.addedNodes, ...r.removedNodes].some(relevant))) queueSync()
+    if (queued !== null || (!get(state.busy, false) && !get(state.awaitingResponse, false))) return
+    if (records.some(r => r.type === 'attributes' || changedSubtree(r, relevant))) queueSync()
   }) : null
   observer?.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['data-chat-unfocused', 'data-composer-target', 'data-pane-hidden'] })
   const subs = [state.busy, state.awaitingResponse, state.focusedSessionId, state.focusedStoredSessionId,
@@ -5435,9 +5562,7 @@ function createWideSidebarController({ ctx, chromeOn, onLayoutChange, isDisposed
     return node && node.parentElement ? node : null
   }
 
-  const sidebarSideOf = col => {
-    if (!col?.getBoundingClientRect) return 'left'
-    const rect = col.getBoundingClientRect()
+  const sidebarSideOf = rect => {
     if (!rect.width) return 'left'
     const mid = rect.left + rect.width / 2
     return mid > (window.innerWidth || 1280) / 2 ? 'right' : 'left'
@@ -5446,7 +5571,8 @@ function createWideSidebarController({ ctx, chromeOn, onLayoutChange, isDisposed
   const paintModeBtn = (eligible, side) => {
     const show = root.dataset.shell !== 'portal' && eligible && chromeOn.get() && !root.hasAttribute?.('data-zf-settings')
     modeBtn.style.display = show ? 'inline-grid' : 'none'
-    modeBtn.innerHTML = arc ? ICON_PIN : ICON_FLOAT
+    // Replacing an unchanged Classic icon would trigger our own observer.
+    if (modeBtn.getAttribute?.('aria-pressed') !== String(arc)) modeBtn.innerHTML = arc ? ICON_PIN : ICON_FLOAT
     const label = arc ? 'Pin sidebar' : 'Float sidebar'
     modeBtn.title = label
     modeBtn.setAttribute('aria-label', label)
@@ -5492,6 +5618,11 @@ function createWideSidebarController({ ctx, chromeOn, onLayoutChange, isDisposed
   const sync = () => {
     if (isDisposed()) return
     const col = findSessionsColumn()
+    if (col !== observedColumn) {
+      sizeObs?.disconnect()
+      observedColumn = col
+      if (col) sizeObs?.observe(col)
+    }
     const eligible = Boolean(col) && (window.innerWidth || 0) >= WIDE_BP && chromeOn.get()
     if (!eligible) {
       clearTimeout(closeTimer)
@@ -5502,8 +5633,9 @@ function createWideSidebarController({ ctx, chromeOn, onLayoutChange, isDisposed
       return
     }
 
-    const side = sidebarSideOf(col)
-    const measuredW = Math.round(col.getBoundingClientRect().width)
+    const rect = col.getBoundingClientRect()
+    const side = sidebarSideOf(rect)
+    const measuredW = Math.round(rect.width)
     if (measuredW >= 180 && measuredW <= 420) {
       root.style?.setProperty?.('--zf-arc-w', `${measuredW}px`)
     }
@@ -5623,10 +5755,15 @@ function createWideSidebarController({ ctx, chromeOn, onLayoutChange, isDisposed
   document.addEventListener?.('keydown', onKeyDown)
   window.addEventListener?.('resize', queueSync)
 
+  let observedColumn = null
+  const sizeObs = typeof ResizeObserver === 'function' ? new ResizeObserver(queueSync) : null
   let domObs = null
   if (typeof MutationObserver === 'function' && document.body) {
-    domObs = new MutationObserver(queueSync)
-    domObs.observe(document.body, { childList: true, subtree: true })
+    const layout = "[data-tree-split], [data-tree-group], [data-slot='sidebar'], [data-slot='sidebar-header'], [data-slot='panel-header'], [role='tablist'], #zf-mode-btn"
+    domObs = new MutationObserver(records => {
+      if (!syncQueued && records.some(r => r.type === 'attributes' || changedSubtree(r, layout))) queueSync()
+    })
+    domObs.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['data-zone-pane', 'data-pane-hidden'] })
   }
   const chromeUnsub = chromeOn.subscribe?.(queueSync)
 
@@ -5667,6 +5804,8 @@ function createWideSidebarController({ ctx, chromeOn, onLayoutChange, isDisposed
     syncQueued = 0
     chromeUnsub?.()
     domObs?.disconnect?.()
+    sizeObs?.disconnect()
+    observedColumn = null
     hot.removeEventListener?.('pointerenter', onHotEnter)
     hot.removeEventListener?.('click', onHotEnter)
     document.removeEventListener?.('pointermove', onPointerMove)
@@ -8821,9 +8960,8 @@ export default {
           void meteor.offsetWidth
           meteor.classList.add('go')
         }
-        meteorT = setTimeout(fly, 25000 + 45000 * Math.random())
+        if (seen && !calm) meteorT = setTimeout(fly, 25000 + 45000 * Math.random())
       }
-      meteorT = setTimeout(fly, 8000 + 12000 * Math.random())
       let seed = 7
       const rnd = () => ((seed = (seed * 16807) % 2147483647) - 1) / 2147483646
       let drawnFor = ''
@@ -8842,8 +8980,11 @@ export default {
         if (!active || (motionQuery && motionQuery.matches)) {
           if (motionQuery && motionQuery.matches && layers) layers.forEach(c => { c.style.opacity = '0.5' })
           stopTwinkle()
+          clearTimeout(meteorT)
+          meteorT = 0
           return
         }
+        if (!meteorT) meteorT = setTimeout(fly, 8000 + 12000 * Math.random())
         if (!twinkleT && layers) twinkle()
       }
       const draw = () => {
@@ -8889,6 +9030,12 @@ export default {
         host.style.display = on ? 'block' : 'none'
         const active = on && !document.hidden && (typeof document.hasFocus !== 'function' || document.hasFocus())
         syncTwinkle(active)
+        if (!on && layers) {
+          // display:none alone retains two full-window, high-DPI bitmaps.
+          for (const c of layers) { c.width = c.height = 0; c.remove() }
+          layers = null
+          drawnFor = ''
+        }
         if (!on || document.hidden) return
         draw()
         syncTwinkle(active)
@@ -9041,7 +9188,7 @@ export default {
     let glSky = null
     let atmosphere = null
     let glFailed = false
-    let blurTimer = null
+    let blurTimer = null, blurObserver = null
     let liveFor = null
     let replyRefreshKey = ''
     let replyPictureVersion = 0
@@ -9103,8 +9250,28 @@ export default {
       glSky.setBlur(SKY_BLUR_MAX * (isNewChat() ? BLUR_NEW_CHAT : BLUR_IN_CHAT))
     }
 
+    // Blur follows landing/chat transitions. Avoid scanning the whole window
+    // every second, especially on long idle conversations.
+    const observeBlur = () => {
+      if (typeof MutationObserver !== 'function' || !document.body) return
+      const relevant = "[data-slot='aui_intro'], [data-intro-holding], [data-slot='composer-bounds'], [data-slot='aui_message-group'], [data-role='user'], [data-role='assistant']"
+      const changed = r => {
+        if (r.type !== 'attributes') return changedSubtree(r, relevant)
+        return r.attributeName === 'data-intro-holding' || r.target.matches(relevant) ||
+          ['aui_intro', 'composer-bounds', 'aui_message-group', 'user', 'assistant'].includes(r.oldValue)
+      }
+      blurObserver = new MutationObserver(records => {
+        if (blurTimer !== null || !records.some(changed)) return
+        blurTimer = setTimeout(() => { blurTimer = null; syncBlur() }, 48)
+      })
+      blurObserver.observe(document.body, { childList: true, subtree: true, attributeOldValue: true,
+        attributeFilter: ['data-intro-holding', 'data-slot', 'data-role'] })
+    }
+
     const dropGl = () => {
-      if (blurTimer) clearInterval(blurTimer)
+      blurObserver?.disconnect()
+      blurObserver = null
+      if (blurTimer !== null) clearTimeout(blurTimer)
       blurTimer = null
       if (previewTimer) clearTimeout(previewTimer)
       previewTimer = null
@@ -9134,7 +9301,7 @@ export default {
       glSky.setAurora(AURORA_LOOK)
       glSky.setHold(heldMoment())
       syncBlur()
-      if (!blurTimer) blurTimer = setInterval(() => { if (!document.hidden) syncBlur() }, 1000)
+      observeBlur()
       atmosphere?.sync()
       glSky.start()
       return glSky

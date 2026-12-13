@@ -216,6 +216,7 @@ export function createSky(opts = {}) {
 
   let program = null
   let fieldProg = null
+  let curtains = null
   try {
     const shader = (type, src) => {
       const s = gl.createShader(type)
@@ -228,13 +229,52 @@ export function createSky(opts = {}) {
       const pr = gl.createProgram()
       gl.attachShader(pr, shader(gl.VERTEX_SHADER, HS.VERT))
       gl.attachShader(pr, shader(gl.FRAGMENT_SHADER, frag))
+      gl.bindAttribLocation(pr, 0, HS.ATTRIB)
       gl.linkProgram(pr)
       if (!gl.getProgramParameter(pr, gl.LINK_STATUS)) throw new Error(String(gl.getProgramInfoLog(pr)))
       return pr
     }
+    // Five RGBA32F rows, one per curtain. Probe actual renderability before
+    // linking the lookup variant. Older drivers use the same equations inline.
+    if (opts.curtainCache !== false && gl.getExtension?.('OES_texture_float') && gl.getExtension('WEBGL_color_buffer_float')) {
+      const tex = gl.createTexture(), fb = gl.createFramebuffer()
+      try {
+        gl.bindTexture(gl.TEXTURE_2D, tex)
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST)
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST)
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE)
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE)
+        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, QUALITY.balanced.maxSide, 5, 0, gl.RGBA, gl.FLOAT, null)
+        gl.bindFramebuffer(gl.FRAMEBUFFER, fb)
+        gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tex, 0)
+        if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE) {
+          const prog = link(HS.CURTAIN_FRAG)
+          curtains = { tex, fb, prog, res: gl.getUniformLocation(prog, 'uRes'), time: gl.getUniformLocation(prog, 'uTime') }
+        }
+      } catch (err) {
+        opts.onError?.('[zephyr] curtain cache off: ' + err.message)
+      } finally {
+        gl.bindFramebuffer(gl.FRAMEBUFFER, null)
+        gl.bindTexture(gl.TEXTURE_2D, null)
+        if (!curtains) { gl.deleteTexture(tex); gl.deleteFramebuffer(fb) }
+      }
+    }
+    const linkSky = src => {
+      if (curtains) {
+        try { return link('#define ZF_CURTAIN_CACHE 1\n#define ZF_CURTAIN_WIDTH ' + QUALITY.balanced.maxSide + '.0\n' + src) }
+        catch (err) {
+          gl.deleteProgram(curtains.prog)
+          gl.deleteTexture(curtains.tex)
+          gl.deleteFramebuffer(curtains.fb)
+          curtains = null
+          opts.onError?.('[zephyr] using direct curtains: ' + err.message)
+        }
+      }
+      return link(src)
+    }
     if (fieldSrc && opts.fieldCache !== false) {
       try {
-        program = link(fieldSrc)
+        program = linkSky(fieldSrc)
         fieldProg = link('#define ZF_FIELD 1\n' + fieldSrc)
       } catch (err) {
         opts.onError?.('[zephyr] field cache off: ' + err.message)
@@ -242,7 +282,7 @@ export function createSky(opts = {}) {
         fieldProg = null
       }
     }
-    if (!program) program = link(HS.FRAG)
+    if (!program) program = linkSky(HS.FRAG)
   } catch (err) {
     opts.onError?.('[zephyr] sky shader failed: ' + err.message)
     return null
@@ -266,6 +306,11 @@ export function createSky(opts = {}) {
     }
   }
 
+  if (curtains) {
+    gl.activeTexture(gl.TEXTURE4)
+    gl.bindTexture(gl.TEXTURE_2D, curtains.tex)
+    gl.uniform1i(gl.getUniformLocation(program, 'uCurtains'), 4)
+  }
   const texel = gl.createTexture()
   gl.activeTexture(gl.TEXTURE1)
   gl.bindTexture(gl.TEXTURE_2D, texel)
@@ -483,6 +528,7 @@ export function createSky(opts = {}) {
         scene[key] += (want[key] - scene[key]) * k
         moved = true
       } else {
+        if (scene[key] !== want[key]) moved = true
         scene[key] = want[key]
       }
     }
@@ -512,6 +558,14 @@ export function createSky(opts = {}) {
 
   let uploadedLook = null
   const drawSky = fb => {
+    if (curtains && run.aurora) {
+      gl.bindFramebuffer(gl.FRAMEBUFFER, curtains.fb)
+      gl.viewport(0, 0, Math.max(canvas.width, canvas.height), 5)
+      gl.useProgram(curtains.prog)
+      gl.uniform2f(curtains.res, canvas.width, canvas.height)
+      gl.uniform1f(curtains.time, Math.fround(run.elapsed) + Math.fround(run.curtainOffset))
+      gl.drawArrays(gl.TRIANGLES, 0, 3)
+    }
     gl.bindFramebuffer(gl.FRAMEBUFFER, fb)
     gl.viewport(0, 0, canvas.width, canvas.height)
     gl.useProgram(program)
@@ -535,6 +589,12 @@ export function createSky(opts = {}) {
     gl.uniform2f(U.uSceneOffset, run.slowT - run.elapsed, run.curtainOffset)
     gl.uniform2f(U.uDriftOff, run.driftOff[0], run.driftOff[1])
     gl.uniform1f(U.uAurora, run.aurora || 0)
+    // The floating-point curtain lookup must be written without blending.
+    if (!fb && run.dim < 1) {
+      gl.enable(gl.BLEND)
+      gl.blendFunc(gl.CONSTANT_COLOR, gl.ZERO)
+      gl.blendColor(run.dim, run.dim, run.dim, 1)
+    }
     gl.drawArrays(gl.TRIANGLES, 0, 3)
   }
   const paint = (skyFresh = true) => {
@@ -542,11 +602,6 @@ export function createSky(opts = {}) {
     if (fieldA && fieldStale) updateField()
     const sigma = run.blur * canvas.width / Math.max(1, window.innerWidth)
     if (!blurProg || sigma < 0.35) {
-      if (run.dim < 1) {
-        gl.enable(gl.BLEND)
-        gl.blendFunc(gl.CONSTANT_COLOR, gl.ZERO)
-        gl.blendColor(run.dim, run.dim, run.dim, 1)
-      }
       drawSky(null)
       gl.disable(gl.BLEND)
       run.skyInRt = false
@@ -634,7 +689,9 @@ export function createSky(opts = {}) {
           run.driftOff[1] += run.frame.drift[1] * cloudStep
         }
         stepScene(dt)
-        if (live.fast || run.dirty || !run.frame || t - run.builtAt > BUILD_TTL_MS) build(t)
+        // A pinned sun has no time-dependent CPU changes. Its clouds and
+        // curtains still animate on the GPU, and weather updates mark it dirty.
+        if (live.fast || run.dirty || !run.frame || (!live.hold && t - run.builtAt > BUILD_TTL_MS)) build(t)
         updateField()
       }
       if (resized) paint(true)
@@ -741,7 +798,8 @@ export function createSky(opts = {}) {
       run.frame = null
       if (!run.contextLost) {
         const lose = gl.getExtension?.('WEBGL_lose_context')
-        for (const t of [rtSky, rtMid, fieldA, fieldB]) if (t) { gl.deleteFramebuffer?.(t.fb); gl.deleteTexture?.(t.tex) }
+        for (const t of [rtSky, rtMid, fieldA, fieldB, curtains]) if (t) { gl.deleteFramebuffer?.(t.fb); gl.deleteTexture?.(t.tex) }
+        if (curtains) gl.deleteProgram(curtains.prog)
         gl.deleteProgram?.(blurProg)
         if (fieldProg) gl.deleteProgram?.(fieldProg)
         gl.deleteBuffer?.(buffer)

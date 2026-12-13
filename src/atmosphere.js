@@ -1,3 +1,4 @@
+import { changedSubtree } from './dom-changes.js'
 import { host } from '@hermes/plugin-sdk'
 
 // The whole window shares one backdrop. Only the focused turn drives it.
@@ -75,9 +76,10 @@ export function createAtmosphere({ level, motion, agentLight, sky, appearance, w
     sync()
   }
   const queueSync = () => { if (queued !== null || disposed) return; queued = setTimeout(() => { queued = null; sync() }, 32) }
-  const relevant = node => node?.nodeType === 1 && (node.matches?.("[data-chat-surface], [data-slot='tool-approval-card'], [data-slot='clarify-inline']") || node.querySelector?.("[data-chat-surface], [data-slot='tool-approval-card'], [data-slot='clarify-inline']"))
+  const relevant = "[data-chat-surface], [data-slot='tool-approval-card'], [data-slot='clarify-inline']"
   const observer = typeof MutationObserver === 'function' ? new MutationObserver(records => {
-    if (records.some(r => r.type === 'attributes' || [...r.addedNodes, ...r.removedNodes].some(relevant))) queueSync()
+    if (queued !== null || (!get(state.busy, false) && !get(state.awaitingResponse, false))) return
+    if (records.some(r => r.type === 'attributes' || changedSubtree(r, relevant))) queueSync()
   }) : null
   observer?.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['data-chat-unfocused', 'data-composer-target', 'data-pane-hidden'] })
   const subs = [state.busy, state.awaitingResponse, state.focusedSessionId, state.focusedStoredSessionId,

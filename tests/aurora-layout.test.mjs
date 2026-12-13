@@ -56,7 +56,7 @@ test('star twinkle is bounded, timer-driven and pauses with window and motion st
   sync()
   assert.equal(canvases.length, 2)
   assert.equal(canvases[0].width, 480)
-  assert.equal(timers.size, 1) // only the meteor timer; reduced motion stops twinkle
+  assert.equal(timers.size, 0) // Neither meteors nor twinkle wake a reduced-motion window.
   assert.ok(canvases.every(c => c.style.opacity === '0.5'))
   assert.ok(!canvases.some(c => 'animationPlayState' in c.style))
   reducedMotion = false
@@ -93,9 +93,12 @@ test('star twinkle is bounded, timer-driven and pauses with window and motion st
   assert.ok([...timers.values()].some(t => t.delay === 250))
   skyEnabled = false
   sync()
-  assert.ok(![...timers.values()].some(t => t.delay === 250))
+  assert.equal(timers.size, 0)
+  assert.ok(canvases.every(c => !c.width && !c.height))
   skyEnabled = true
   sync()
+  assert.equal(canvases.length, 4)
+  assert.equal(canvases[2].width, 480)
   assert.ok([...timers.values()].some(t => t.delay === 250))
   disposers.forEach(fn => fn())
   assert.ok(![...timers.values()].some(t => t.delay === 250))
@@ -106,7 +109,7 @@ test('the Aurora star layer hides and returns when Sky changes', () => {
   let sky = true, draws = 0
   const host = { style: {}, parentNode: {} }
   const doc = { documentElement: { dataset: { hermesTheme: 'zephyr-aurora' } }, body: host.parentNode, getElementById: () => null }
-  const sync = new Function('document', 'host', 'AURORA_THEME', 'stored', 'STORE_KEYS', 'draw', 'SKY_THEME', 'layers', 'syncTwinkle', `${body}; return sync`)(
+  const sync = new Function('document', 'host', 'AURORA_THEME', 'stored', 'STORE_KEYS', 'draw', 'SKY_THEME', 'layers', 'syncTwinkle', `let drawnFor = ''; ${body}; return sync`)(
     doc, host, 'zephyr-aurora', key => key === 'sky' ? sky : false, { sky: 'sky' }, () => draws++, 'zephyr-sky', [], () => {})
   sync()
   assert.equal(host.style.display, 'block')

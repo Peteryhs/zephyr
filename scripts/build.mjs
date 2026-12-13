@@ -26,6 +26,7 @@ export const SRC_ORDER = [
   'reply-legibility.js',
   'solar.js',
   'schedule.js',
+  'dom-changes.js',
   'preview-shim.js',
   'styles/past-exchanges.js',
   'styles/settings-insets.js',

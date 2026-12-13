@@ -1,3 +1,4 @@
+import { changedSubtree } from './dom-changes.js'
 import { host } from '@hermes/plugin-sdk'
 import { skyFrameHooks } from './sky-driver.js'
 
@@ -13,8 +14,18 @@ export function createAgentLightController({ agentLight, motion, reducedMotion, 
   const prevSurfaceState = new WeakMap()
   const tabWasActive = new Set()
   const tabDone = new Set()
-  let breathWorking = false
-  let breathSet = false
+  // Limit style invalidation to the two kinds of control that use this
+  // property. Inheriting it from html also restyled the entire transcript.
+  let lights = new Set()
+  let breath = ''
+  const setBreath = value => {
+    if (value === breath) return
+    breath = value
+    for (const el of lights) {
+      if (value) el.style.setProperty('--zf-work-breath', value)
+      else el.style.removeProperty('--zf-work-breath')
+    }
+  }
   let scheduled = 0
 
   const put = (el, name, value) => {
@@ -29,9 +40,8 @@ export function createAgentLightController({ agentLight, motion, reducedMotion, 
     document.querySelectorAll?.('[data-zf-tab-state]')?.forEach?.(el => {
       el.removeAttribute?.('data-zf-tab-state')
     })
-    document.documentElement?.style?.removeProperty?.('--zf-work-breath')
-    breathWorking = false
-    breathSet = false
+    setBreath('')
+    lights.clear()
   }
 
   const resolveState = () => {
@@ -75,14 +85,16 @@ export function createAgentLightController({ agentLight, motion, reducedMotion, 
   const sync = () => {
     if (isDisposed() || !agentLight.get()) return
     const resolved = resolveState()
-    let anyWorking = resolved.focusedState === 'working'
+    const nextLights = new Set()
 
     const surfaces = Array.from(document.querySelectorAll?.('[data-chat-surface]') || [])
     for (const surface of surfaces) {
       const next = surfaceStateOf(surface, resolved)
       const prev = prevSurfaceState.get(surface) || 'idle'
       prevSurfaceState.set(surface, next)
-      if (next === 'working') anyWorking = true
+      if (next === 'working') {
+        for (const composer of surface.querySelectorAll?.("[data-slot='composer-surface']") || []) nextLights.add(composer)
+      }
       if (next === 'idle') {
         if (surface.hasAttribute?.('data-zf-agent')) surface.removeAttribute('data-zf-agent')
         if (prev === 'working' || prev === 'attention') {
@@ -115,7 +127,10 @@ export function createAgentLightController({ agentLight, motion, reducedMotion, 
         if (resolved.focusedState === 'idle') {
           tab.removeAttribute?.('data-zf-tab-state')
         } else {
-          if (resolved.focusedState === 'working') tabWasActive.add(tabKey)
+          if (resolved.focusedState === 'working') {
+            tabWasActive.add(tabKey)
+            nextLights.add(tab)
+          }
           put(tab, 'data-zf-tab-state', resolved.focusedState)
         }
         continue
@@ -124,7 +139,7 @@ export function createAgentLightController({ agentLight, motion, reducedMotion, 
       // Background tab state ONLY when proven from host.state.busyBySession!
       const isBgBusy = Boolean(sid && resolved.busyMap && (resolved.busyMap[sid] || resolved.busyMap[tabKey]))
       if (isBgBusy) {
-        anyWorking = true
+        nextLights.add(tab)
         tabWasActive.add(tabKey)
         tabDone.delete(tabKey)
         put(tab, 'data-zf-tab-state', 'working')
@@ -139,11 +154,12 @@ export function createAgentLightController({ agentLight, motion, reducedMotion, 
       }
     }
 
-    breathWorking = anyWorking
-    if (!anyWorking && breathSet) {
-      document.documentElement?.style?.removeProperty?.('--zf-work-breath')
-      breathSet = false
+    if (breath) {
+      for (const el of lights) if (!nextLights.has(el)) el.style.removeProperty('--zf-work-breath')
+      for (const el of nextLights) if (!lights.has(el)) el.style.setProperty('--zf-work-breath', breath)
     }
+    lights = nextLights
+    if (!lights.size) breath = ''
   }
 
   const queueSync = () => {
@@ -156,17 +172,11 @@ export function createAgentLightController({ agentLight, motion, reducedMotion, 
 
   const stepBreath = () => {
     if (isDisposed()) return
-    if (!agentLight.get() || !breathWorking || !motion.get() || reducedMotion()) {
-      if (breathSet) {
-        document.documentElement?.style?.removeProperty?.('--zf-work-breath')
-        breathSet = false
-      }
-      return
-    }
+    if (!lights.size) return
+    if (!agentLight.get() || !motion.get() || reducedMotion()) return setBreath('')
     const nowMs = typeof performance !== 'undefined' ? performance.now() : Date.now()
     const v = 0.78 + 0.22 * (0.5 + 0.5 * Math.sin(nowMs * 0.0022))
-    document.documentElement?.style?.setProperty?.('--zf-work-breath', v.toFixed(3))
-    breathSet = true
+    setBreath(v.toFixed(3))
   }
 
   skyFrameHooks.add(stepBreath)
@@ -181,8 +191,12 @@ export function createAgentLightController({ agentLight, motion, reducedMotion, 
 
   let domObs = null
   if (typeof MutationObserver === 'function' && document.body) {
-    domObs = new MutationObserver(queueSync)
-    domObs.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['aria-selected'] })
+    const relevant = "[data-chat-surface], [data-slot='composer-surface'], [data-slot='tool-approval-card'], [data-slot='clarify-inline'], [role='tab'][data-tree-tab]"
+    domObs = new MutationObserver(records => {
+      if (scheduled || !agentLight.get()) return
+      if (records.some(r => r.type === 'attributes' ? r.target.matches(relevant) : changedSubtree(r, relevant))) queueSync()
+    })
+    domObs.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['aria-selected', 'data-session-id', 'data-stored-session-id', 'data-tree-tab'] })
   }
 
   const apply = on => {

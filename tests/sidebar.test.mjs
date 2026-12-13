@@ -7,7 +7,7 @@ import { readFileSync, writeFileSync, rmSync } from 'node:fs'
 
 const src = readFileSync(new URL('../plugin.js', import.meta.url), 'utf8').replace(/\r\n/g, '\n')
 const probe = new URL('./.tmp-sidebar-probe.mjs', import.meta.url)
-writeFileSync(probe, readFileSync(new URL('../src/wide-sidebar.js', import.meta.url), 'utf8'))
+writeFileSync(probe, readFileSync(new URL('../src/wide-sidebar.js', import.meta.url), 'utf8').replace("'./dom-changes.js'", "'../src/dom-changes.js'"))
 process.on('exit', () => rmSync(probe, { force: true }))
 const { createWideSidebarController } = await import(probe.href)
 

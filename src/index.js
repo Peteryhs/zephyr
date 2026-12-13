@@ -1,3 +1,4 @@
+import { changedSubtree } from './dom-changes.js'
 import { jsx } from 'react/jsx-runtime'
 import { THEMES_AREA, atom, host, requestTheme, setAccentOverride } from '@hermes/plugin-sdk'
 import {
@@ -138,9 +139,8 @@ export default {
           void meteor.offsetWidth
           meteor.classList.add('go')
         }
-        meteorT = setTimeout(fly, 25000 + 45000 * Math.random())
+        if (seen && !calm) meteorT = setTimeout(fly, 25000 + 45000 * Math.random())
       }
-      meteorT = setTimeout(fly, 8000 + 12000 * Math.random())
       let seed = 7
       const rnd = () => ((seed = (seed * 16807) % 2147483647) - 1) / 2147483646
       let drawnFor = ''
@@ -159,8 +159,11 @@ export default {
         if (!active || (motionQuery && motionQuery.matches)) {
           if (motionQuery && motionQuery.matches && layers) layers.forEach(c => { c.style.opacity = '0.5' })
           stopTwinkle()
+          clearTimeout(meteorT)
+          meteorT = 0
           return
         }
+        if (!meteorT) meteorT = setTimeout(fly, 8000 + 12000 * Math.random())
         if (!twinkleT && layers) twinkle()
       }
       const draw = () => {
@@ -206,6 +209,12 @@ export default {
         host.style.display = on ? 'block' : 'none'
         const active = on && !document.hidden && (typeof document.hasFocus !== 'function' || document.hasFocus())
         syncTwinkle(active)
+        if (!on && layers) {
+          // display:none alone retains two full-window, high-DPI bitmaps.
+          for (const c of layers) { c.width = c.height = 0; c.remove() }
+          layers = null
+          drawnFor = ''
+        }
         if (!on || document.hidden) return
         draw()
         syncTwinkle(active)
@@ -358,7 +367,7 @@ export default {
     let glSky = null
     let atmosphere = null
     let glFailed = false
-    let blurTimer = null
+    let blurTimer = null, blurObserver = null
     let liveFor = null
     let replyRefreshKey = ''
     let replyPictureVersion = 0
@@ -420,8 +429,28 @@ export default {
       glSky.setBlur(SKY_BLUR_MAX * (isNewChat() ? BLUR_NEW_CHAT : BLUR_IN_CHAT))
     }
 
+    // Blur follows landing/chat transitions. Avoid scanning the whole window
+    // every second, especially on long idle conversations.
+    const observeBlur = () => {
+      if (typeof MutationObserver !== 'function' || !document.body) return
+      const relevant = "[data-slot='aui_intro'], [data-intro-holding], [data-slot='composer-bounds'], [data-slot='aui_message-group'], [data-role='user'], [data-role='assistant']"
+      const changed = r => {
+        if (r.type !== 'attributes') return changedSubtree(r, relevant)
+        return r.attributeName === 'data-intro-holding' || r.target.matches(relevant) ||
+          ['aui_intro', 'composer-bounds', 'aui_message-group', 'user', 'assistant'].includes(r.oldValue)
+      }
+      blurObserver = new MutationObserver(records => {
+        if (blurTimer !== null || !records.some(changed)) return
+        blurTimer = setTimeout(() => { blurTimer = null; syncBlur() }, 48)
+      })
+      blurObserver.observe(document.body, { childList: true, subtree: true, attributeOldValue: true,
+        attributeFilter: ['data-intro-holding', 'data-slot', 'data-role'] })
+    }
+
     const dropGl = () => {
-      if (blurTimer) clearInterval(blurTimer)
+      blurObserver?.disconnect()
+      blurObserver = null
+      if (blurTimer !== null) clearTimeout(blurTimer)
       blurTimer = null
       if (previewTimer) clearTimeout(previewTimer)
       previewTimer = null
@@ -451,7 +480,7 @@ export default {
       glSky.setAurora(AURORA_LOOK)
       glSky.setHold(heldMoment())
       syncBlur()
-      if (!blurTimer) blurTimer = setInterval(() => { if (!document.hidden) syncBlur() }, 1000)
+      observeBlur()
       atmosphere?.sync()
       glSky.start()
       return glSky

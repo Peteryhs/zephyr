@@ -4,6 +4,41 @@ attribute vec2 aPosition;
 void main(){gl_Position=vec4(aPosition,0.0,1.0);}
 `;
 export const UNIFORM_NAMES=['uRes','uDet','uTime','uSceneOffset','uAlpha','uC0','uC1','uC2','uC3','uGlowPos','uGlowCol','uGlow','uGlowSize','uDensity','uWarp','uGrain','uDrift','uPrecip','uShaft','uFog','uMilk','uDeck','uPuff','uNight','uHaze','uSquash','uTint','uRays','uRayLook','uHalo','uHaloLook','uLut','uLutAmt','uTexV','uCirA','uCirB','uSun','uPolar','uAureole','uWhiten','uPurple','uCrep','uLit','uTintHi','uFloorZ','uFloorH','uDogs','uCorona','uAurora'];
+const skyNoise=`float hash(vec2 p){vec3 v=fract(vec3(p.x,p.y,p.x)*.1031);v+=dot(v,v.yzx+33.33);return fract((v.x+v.y)*v.z);}
+float noise(vec2 p){
+  vec2 i=floor(p),f=fract(p),q=f*f*f*(f*(f*6.0-15.0)+10.0);
+  return mix(mix(hash(i),hash(i+vec2(1,0)),q.x),mix(hash(i+vec2(0,1)),hash(i+vec2(1,1)),q.x),q.y);
+}
+mat2 turn(float angle){float c=cos(angle),s=sin(angle);return mat2(c,s,-s,c);}
+float field(vec2 p){
+  float total=0.0,amplitude=.52;
+  for(int i=0;i<4;i++){total+=amplitude*noise(p);p=mat2(.8,.6,-.6,.8)*p*1.9;amplitude*=.5;}
+  return total;
+}
+`;
+// Each curtain has two values that depend only on the column, and two
+// that depend only on the row. Share the equations with the direct path.
+const curtainFields=`
+vec2 curtainColumn(float X,float fk,float t){
+  return vec2(field(vec2(2.0*X+4.0*fk,.008*t)),noise(vec2(14.0*X,fk)));
+}
+vec2 curtainRow(float y,float fk,float t){
+  return vec2(field(vec2(.9*y+3.0*fk,.010*t+fk)),field(vec2(1.5*y-.04*t+5.0*fk,.010*t+2.0*fk)));
+}
+`;
+export const CURTAIN_FRAG=`
+precision highp float;
+uniform vec2 uRes;
+uniform float uTime;
+${skyNoise}
+${curtainFields}
+void main(){
+  float fk=floor(gl_FragCoord.y);
+  float X=(gl_FragCoord.x/uRes.x)*uRes.x/uRes.y;
+  float y=gl_FragCoord.x/uRes.y;
+  gl_FragColor=vec4(curtainColumn(X,fk,uTime),curtainRow(y,fk,uTime));
+}
+`;
 export const FRAG=`
 precision highp float;
 uniform vec2 uRes;
@@ -38,17 +73,11 @@ const float PI=3.141592653589793;
 float sat(float v){return clamp(v,0.0,1.0);}
 float lum(vec3 c){return dot(c,vec3(.299,.587,.114));}
 vec3 screenRGB(vec3 c,vec3 contribution){return c+contribution*(1.0-c);}
-float hash(vec2 p){vec3 v=fract(vec3(p.x,p.y,p.x)*.1031);v+=dot(v,v.yzx+33.33);return fract((v.x+v.y)*v.z);}
-float noise(vec2 p){
-  vec2 i=floor(p),f=fract(p),q=f*f*f*(f*(f*6.0-15.0)+10.0);
-  return mix(mix(hash(i),hash(i+vec2(1,0)),q.x),mix(hash(i+vec2(0,1)),hash(i+vec2(1,1)),q.x),q.y);
-}
-mat2 turn(float angle){float c=cos(angle),s=sin(angle);return mat2(c,s,-s,c);}
-float field(vec2 p){
-  float total=0.0,amplitude=.52;
-  for(int i=0;i<4;i++){total+=amplitude*noise(p);p=mat2(.8,.6,-.6,.8)*p*1.9;amplitude*=.5;}
-  return total;
-}
+${skyNoise}
+${curtainFields}
+#ifdef ZF_CURTAIN_CACHE
+uniform highp sampler2D uCurtains;
+#endif
 vec3 spectral(float x){
   x=sat(x);
   if(x<.25)return mix(vec3(1,.35,.22),vec3(1,.62,.25),x*4.0);
@@ -252,13 +281,22 @@ void main(){
       float hi=k==0?1.15:k==1?.90:k==2?1.3:k==3?1.25:1.1;
       // The floor offsets are bounded by ±.05 and ±.02. Outside this range the curtain is zero.
       if(y<=lo-.07||y>=hi+.05)continue;
-      float lo2=lo+.10*(field(vec2(2.0*X+4.0*fk,.008*t))-.5);
+#ifdef ZF_CURTAIN_CACHE
+      vec2 coord=pixel/ZF_CURTAIN_WIDTH;
+      float band=(fk+.5)/5.0;
+      vec2 column=texture2D(uCurtains,vec2(coord.x,band)).xy;
+      vec2 row=texture2D(uCurtains,vec2(coord.y,band)).zw;
+#else
+      vec2 column=curtainColumn(X,fk,t);
+      vec2 row=curtainRow(y,fk,t);
+#endif
+      float lo2=lo+.10*(column.x-.5);
       float h=y-lo2;
-      float env=smoothstep(0.0,.26,h+.04*(noise(vec2(14.0*X,fk))-.5));
+      float env=smoothstep(0.0,.26,h+.04*(column.y-.5));
       if(env==0.0)continue;
       env=pow(env,1.3)*(.55+.45*exp(-max(h,0.0)/.30))*(1.0-smoothstep(hi-.45,hi+.05,y));
       float cx=x0+lean*(y-.5)+(.16+.06*fract(fk*.7))*sin(2.4*y+1.7*fk+.045*t)
-        +.30*(field(vec2(.9*y+3.0*fk,.010*t+fk))-.5)
+        +.30*(row.x-.5)
         // folds that travel up the curtain, deeper when the display is active
         +(.020+.022*storm)*sin(6.0*y-.34*t+2.3*fk)*smoothstep(.1,.5,y);
       float w=(k==3?.25:.085+.05*fract(fk*.37))*(.65+.7*y);
@@ -274,7 +312,7 @@ void main(){
         ray=.62+.38*smoothstep(.2,.8,noise(vec2(70.0*angR-.09*t,.8*y+fk-.02*t)))*(.50+.50*noise(vec2(170.0*angR+3.0+.13*t,1.3*y)));
         ray=mix(ray,1.0,smoothstep(.30,.75,h));
       }
-      float hot=.45+.85*smoothstep(.30,.75,field(vec2(1.5*y-.04*t+5.0*fk,.010*t+2.0*fk)));
+      float hot=.45+.85*smoothstep(.30,.75,row.y);
       float breathe=.72+.28*smoothstep(.2,.8,noise(vec2(.05*t+3.7*fk,fk)));
       // bright knots that climb each curtain, a little faster on each one
       float surge=sat(.5+.5*sin(4.2*y+.9*X-(.16+.05*fk)*t+2.7*fk));surge*=surge*surge;
@@ -312,23 +350,26 @@ void main(){
     c=c*(1.0-.75*cover)+glow*auroraGate*.92;
     // the land: rolling hills that catch a little of the light, and a spruce line in front
     float edgeW=1.4/uRes.y;
-    float ridge=.055+.120*noise(vec2(2.1*X+2.0,7.0))+.045*noise(vec2(4.7*X,2.0))+.010*noise(vec2(13.0*X,4.0));
-    float gnd=.032+.020*noise(vec2(1.9*X,11.0));
-    float trees=gnd,cw=1.0/40.0,ci=floor(X/cw);
-    float stand=.35+.65*smoothstep(.22,.60,noise(vec2(1.1*X+.5,5.0)));
-    for(int j=-1;j<=1;j++){
-      float id=ci+float(j);
-      float th=(.035+.085*pow(hash(vec2(id,3.7)),1.4))*stand*step(.12,hash(vec2(id,9.1)));
-      float tx=(id+.5+.7*(hash(vec2(id,1.3))-.5))*cw;
-      float u=abs(X-tx)/(.24*th+.0015);
-      // a spruce: a narrow cone with a few drooping tiers
-      float tier=.10*th*abs(fract(7.0*(y-gnd)/max(th,.001))-.5);
-      trees=max(trees,gnd+th*(1.0-u)-tier);
+    // Maximum ridge height is .23 and the tallest spruce reaches .172.
+    if(y<.231+edgeW){
+      float ridge=.055+.120*noise(vec2(2.1*X+2.0,7.0))+.045*noise(vec2(4.7*X,2.0))+.010*noise(vec2(13.0*X,4.0));
+      float gnd=.032+.020*noise(vec2(1.9*X,11.0));
+      float trees=gnd,cw=1.0/40.0,ci=floor(X/cw);
+      float stand=.35+.65*smoothstep(.22,.60,noise(vec2(1.1*X+.5,5.0)));
+      for(int j=-1;j<=1;j++){
+        float id=ci+float(j);
+        float th=(.035+.085*pow(hash(vec2(id,3.7)),1.4))*stand*step(.12,hash(vec2(id,9.1)));
+        float tx=(id+.5+.7*(hash(vec2(id,1.3))-.5))*cw;
+        float u=abs(X-tx)/(.24*th+.0015);
+        // a spruce: a narrow cone with a few drooping tiers
+        float tier=.10*th*abs(fract(7.0*(y-gnd)/max(th,.001))-.5);
+        trees=max(trees,gnd+th*(1.0-u)-tier);
+      }
+      float onRidge=1.0-smoothstep(ridge-edgeW,ridge+edgeW,y),onTrees=1.0-smoothstep(trees-edgeW,trees+edgeW,y);
+      vec3 hill=vec3(.020,.027,.046)+.20*glow*vec3(.30,.50,.46)*smoothstep(ridge-.06,ridge,y);
+      c=mix(c,hill,onRidge*auroraGate*.90);
+      c=mix(c,vec3(.004,.006,.011),onTrees*auroraGate);
     }
-    float onRidge=1.0-smoothstep(ridge-edgeW,ridge+edgeW,y),onTrees=1.0-smoothstep(trees-edgeW,trees+edgeW,y);
-    vec3 hill=vec3(.020,.027,.046)+.20*glow*vec3(.30,.50,.46)*smoothstep(ridge-.06,ridge,y);
-    c=mix(c,hill,onRidge*auroraGate*.90);
-    c=mix(c,vec3(.004,.006,.011),onTrees*auroraGate);
   }
 
   float vignette=length((uv-.5)*vec2(uRes.x/uRes.y,1));

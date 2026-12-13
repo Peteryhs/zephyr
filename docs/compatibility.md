@@ -15,7 +15,7 @@ Target: the formulas and ordering of Dynamic Sky rebuild specification 1.0. Inde
 - Gray dip, rose afterglow reusing the night carrier, monthly-dust purple/fan gates, wet suppression, and force flags that retain altitude timing.
 - City-light ebb jump at 23:00; weather and time influence remain partial off switches.
 - Fibrous cirrus, two nested domain warps, stationary physical-pixel grain, curtains instead of particles, enlarged halo, shifted halo center, logarithmic iridescence, seam-free ray noise, and distinct distance conventions.
-- All 47 uniforms; alpha null defaults to one, alpha zero remains zero; RGB is not premultiplied.
+- All 49 base uniforms, including the two-component scene time offset. Alpha null defaults to one, alpha zero remains zero; RGB is not premultiplied.
 - Final dark-blue floor remains active at dial zero, after vignette/LUT and before grain/dither.
 
 ## Independent data and integration choices
@@ -98,9 +98,22 @@ The host sky wrapper exposes a cadence-only `backdrop(bounds)` read of its exist
 ## Verification for v1.5.0
 
 - `npm run check` verifies the generated module, its allowed imports and the embedded engines.
-- `npm test` passed all 198 tests with browser tooling and all three Hermes source snapshots available. The real loader and SDK checks covered Portal `2e0157dd93`, Hermes v1.0.1 `1432f26` and `b34a0c1`. These check import rewriting and named SDK exports.
+- `npm test` passed all 200 tests with browser tooling and all three Hermes source snapshots available. The real loader and SDK checks covered Portal `2e0157dd93`, Hermes v1.0.1 `1432f26` and `b34a0c1`. These check import rewriting and named SDK exports.
 - Chromium fixtures covered the landing screen, composer, side panels, settings, menus, tooltips, response animation, cloud and aurora speed, painting transitions, scroll fades and sky contrast.
 - `npm run rig` passed 51 checks with a mock WebGL context. It checks plugin wiring, shader setup, weather uniforms, fallback and cleanup.
+
+### Rendering and streaming performance
+
+The plugin keeps the same quality presets, frame cadence, star count, blur and work speeds. Aurora computes curtain noise once per row and column using a five-row float texture when WebGL supports it. This costs about 56 KiB per sky renderer and one small draw per Aurora frame. An unsupported framebuffer or shader falls back to evaluating the same equations directly. Pinned scenes reuse their atmospheric colours until the time, location, weather or settings change.
+
+A local Chromium SwiftShader comparison used `7085229` as the baseline. Both builds ran at 1280 × 720 on Balanced with 5 px blur, partly cloudy Sky or clear Aurora, and a fixed Toronto clock. Each of three runs per build and scene had six warm-up frames followed by 48 frames spanning idle, Expressive and cooldown. Timings below are median milliseconds per frame across 18 batches of eight frames, including a pixel readback after each batch. All six sampled frames per scene matched the baseline byte for byte. These figures describe a software renderer. Hardware and desktop compositing costs vary.
+
+| Scene | Baseline | Optimized |
+| --- | ---: | ---: |
+| Sky | 35.3 ms | 31.4 ms |
+| Aurora | 66.0 ms | 48.6 ms |
+
+With 500 existing message groups and 30 streamed text updates spaced 56 ms apart, sidebar geometry reads fell from 90 to zero in Sky, Aurora and Gruvbox. Calls to `document.querySelector` and `document.querySelectorAll` fell from 150–156 to zero during the same updates. Local checks still run when nodes change. The browser tests also verify that approval cards, replaced sidebars and composer lights still respond.
 
 ## Desktop smoke checks
 

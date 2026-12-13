@@ -1,3 +1,4 @@
+import { changedSubtree } from './dom-changes.js'
 import { KEYBINDS_AREA, PALETTE_AREA } from '@hermes/plugin-sdk'
 
 // ══ §9d WIDE HOVER-TO-REVEAL SIDEBAR (Arclike, >= 1024px wide breakpoint) ══
@@ -61,9 +62,7 @@ export function createWideSidebarController({ ctx, chromeOn, onLayoutChange, isD
     return node && node.parentElement ? node : null
   }
 
-  const sidebarSideOf = col => {
-    if (!col?.getBoundingClientRect) return 'left'
-    const rect = col.getBoundingClientRect()
+  const sidebarSideOf = rect => {
     if (!rect.width) return 'left'
     const mid = rect.left + rect.width / 2
     return mid > (window.innerWidth || 1280) / 2 ? 'right' : 'left'
@@ -72,7 +71,8 @@ export function createWideSidebarController({ ctx, chromeOn, onLayoutChange, isD
   const paintModeBtn = (eligible, side) => {
     const show = root.dataset.shell !== 'portal' && eligible && chromeOn.get() && !root.hasAttribute?.('data-zf-settings')
     modeBtn.style.display = show ? 'inline-grid' : 'none'
-    modeBtn.innerHTML = arc ? ICON_PIN : ICON_FLOAT
+    // Replacing an unchanged Classic icon would trigger our own observer.
+    if (modeBtn.getAttribute?.('aria-pressed') !== String(arc)) modeBtn.innerHTML = arc ? ICON_PIN : ICON_FLOAT
     const label = arc ? 'Pin sidebar' : 'Float sidebar'
     modeBtn.title = label
     modeBtn.setAttribute('aria-label', label)
@@ -118,6 +118,11 @@ export function createWideSidebarController({ ctx, chromeOn, onLayoutChange, isD
   const sync = () => {
     if (isDisposed()) return
     const col = findSessionsColumn()
+    if (col !== observedColumn) {
+      sizeObs?.disconnect()
+      observedColumn = col
+      if (col) sizeObs?.observe(col)
+    }
     const eligible = Boolean(col) && (window.innerWidth || 0) >= WIDE_BP && chromeOn.get()
     if (!eligible) {
       clearTimeout(closeTimer)
@@ -128,8 +133,9 @@ export function createWideSidebarController({ ctx, chromeOn, onLayoutChange, isD
       return
     }
 
-    const side = sidebarSideOf(col)
-    const measuredW = Math.round(col.getBoundingClientRect().width)
+    const rect = col.getBoundingClientRect()
+    const side = sidebarSideOf(rect)
+    const measuredW = Math.round(rect.width)
     if (measuredW >= 180 && measuredW <= 420) {
       root.style?.setProperty?.('--zf-arc-w', `${measuredW}px`)
     }
@@ -249,10 +255,15 @@ export function createWideSidebarController({ ctx, chromeOn, onLayoutChange, isD
   document.addEventListener?.('keydown', onKeyDown)
   window.addEventListener?.('resize', queueSync)
 
+  let observedColumn = null
+  const sizeObs = typeof ResizeObserver === 'function' ? new ResizeObserver(queueSync) : null
   let domObs = null
   if (typeof MutationObserver === 'function' && document.body) {
-    domObs = new MutationObserver(queueSync)
-    domObs.observe(document.body, { childList: true, subtree: true })
+    const layout = "[data-tree-split], [data-tree-group], [data-slot='sidebar'], [data-slot='sidebar-header'], [data-slot='panel-header'], [role='tablist'], #zf-mode-btn"
+    domObs = new MutationObserver(records => {
+      if (!syncQueued && records.some(r => r.type === 'attributes' || changedSubtree(r, layout))) queueSync()
+    })
+    domObs.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['data-zone-pane', 'data-pane-hidden'] })
   }
   const chromeUnsub = chromeOn.subscribe?.(queueSync)
 
@@ -293,6 +304,8 @@ export function createWideSidebarController({ ctx, chromeOn, onLayoutChange, isD
     syncQueued = 0
     chromeUnsub?.()
     domObs?.disconnect?.()
+    sizeObs?.disconnect()
+    observedColumn = null
     hot.removeEventListener?.('pointerenter', onHotEnter)
     hot.removeEventListener?.('click', onHotEnter)
     document.removeEventListener?.('pointermove', onPointerMove)

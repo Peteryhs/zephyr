@@ -90,3 +90,72 @@ test('native motion advances only the selected shader clock, then coasts without
     assert.equal(await page.evaluate(() => getComputedStyle(document.documentElement, '::before').scale), picture.idle.scale)
   } finally { await browser.close() }
 })
+
+test('Aurora lookup and direct rendering agree at rest and at speed, including portrait and unblurred', { skip: !tools, timeout: 60000 }, async () => {
+  const { chromium, launchOptions } = tools
+  const { output } = await assemblePlugin()
+  const browser = await chromium.launch({ ...launchOptions, args: ['--no-sandbox', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] })
+  try {
+    const page = await browser.newPage({ timezoneId: 'America/Toronto' })
+    await page.addScriptTag({ content: output.replace(/^import .*$/gm, '').replace('export default {', 'const plugin = {') +
+      '\nwindow.scene = { createSky, WEATHER_PRESETS }' })
+    for (const [width, height, blur] of [[800, 420, 5], [360, 670, 0]]) {
+      await page.setViewportSize({ width, height })
+      const result = await page.evaluate(blur => {
+        const { createSky, WEATHER_PRESETS } = window.scene
+        const timer = window.setTimeout
+        const now = performance.now.bind(performance)
+        let time = 10000, next
+        performance.now = () => time
+        window.setTimeout = (fn, ...args) => {
+          if (fn.name !== 'frame') return timer(fn, ...args)
+          next = fn
+          return 99999
+        }
+        const render = curtainCache => {
+          time = 10000
+          const sky = createSky({ deferFirstFrame: true, curtainCache })
+          const canvas = sky.canvas.querySelector('canvas')
+          const gl = canvas.getContext('webgl')
+          const available = gl.getSupportedExtensions().includes('WEBGL_color_buffer_float')
+          let lookups = 0
+          const viewport = gl.viewport.bind(gl)
+          gl.viewport = (x, y, width, height) => {
+            if (height === 5) lookups++
+            viewport(x, y, width, height)
+          }
+          sky.setAurora(true)
+          sky.setWeather(WEATHER_PRESETS.clear, 0, true)
+          sky.setHold(new Date(2026, 6, 15, 23, 30))
+          sky.setBlur(blur, 0)
+          sky.start()
+          const frames = [0, 1, 1, 0].map(amount => {
+            sky.setActivity(amount)
+            time += 375
+            next()
+            const bytes = new Uint8Array(canvas.width * canvas.height * 4)
+            gl.readPixels(0, 0, canvas.width, canvas.height, gl.RGBA, gl.UNSIGNED_BYTE, bytes)
+            return bytes
+          })
+          const error = gl.getError()
+          sky.dispose()
+          return { frames, lookups, error, available }
+        }
+        const cached = render(true), direct = render(false)
+        window.setTimeout = timer
+        performance.now = now
+        let max = 0, motion = 0
+        cached.frames.forEach((frame, i) => frame.forEach((v, j) => {
+          max = Math.max(max, Math.abs(v - direct.frames[i][j]))
+          if (v !== cached.frames[0][j]) motion++
+        }))
+        return { max, motion, cached: cached.lookups, direct: direct.lookups, available: cached.available, errors: [cached.error, direct.error] }
+      }, blur)
+      assert.deepEqual(result.errors, [0, 0])
+      if (result.available) assert.ok(result.cached >= 4)
+      assert.equal(result.direct, 0)
+      assert.ok(result.motion > 0)
+      assert.ok(result.max <= 1, 'maximum channel difference ' + result.max)
+    }
+  } finally { await browser.close() }
+})

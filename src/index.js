@@ -356,6 +356,7 @@ export default {
       !motion.get() || (typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches)
 
     let glSky = null
+    let atmosphere = null
     let glFailed = false
     let blurTimer = null
     let liveFor = null
@@ -451,6 +452,7 @@ export default {
       glSky.setHold(heldMoment())
       syncBlur()
       if (!blurTimer) blurTimer = setInterval(() => { if (!document.hidden) syncBlur() }, 1000)
+      atmosphere?.sync()
       glSky.start()
       return glSky
     }
@@ -553,6 +555,7 @@ export default {
         .then(current => {
           if (zfDisposed) return
           if (current) liveWeather = current
+          atmosphere?.sync()
           applyWeather()
         })
         .catch(() => {})
@@ -812,9 +815,10 @@ export default {
     const savedLevel = stored('atmosphere')
     const atmosphereLevel = atom(['off', 'expressive'].includes(savedLevel) ? savedLevel : 'subtle')
     const customAtmosphere = atom(stored('customAtmosphere') === true)
-    const atmosphere = createAtmosphere({
+    atmosphere = createAtmosphere({
       level: atmosphereLevel, customEnabled: customAtmosphere,
-      motion, agentLight, sky, appearance, phase, pin, weatherMode, glassAtom, reducedMotion,
+      motion, agentLight, sky, appearance, weatherMode, reducedMotion,
+      getSky: () => glSky, previewing: atom(false),
       getWeatherCode: () => liveWeather?.weather_code,
     })
 

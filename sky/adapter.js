@@ -114,7 +114,7 @@ function zUploadLook(gl, U, f) {
    this replaced said aPos, and the plugin binds the slot by name. */
 const ATTRIB = 'aPosition'
 
-/* The shader declares 47 uniforms. The plugin's field-cache variant adds
+/* The plugin's field-cache variant adds
    uDriftOff (the integrated drift it feeds instead of t × drift), so the
    location list carries it too. */
 const SKY_UNIFORM_NAMES = UNIFORM_NAMES.concat(['uDriftOff'])

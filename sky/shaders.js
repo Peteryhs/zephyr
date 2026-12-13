@@ -3,11 +3,12 @@ export const VERT=`
 attribute vec2 aPosition;
 void main(){gl_Position=vec4(aPosition,0.0,1.0);}
 `;
-export const UNIFORM_NAMES=['uRes','uDet','uTime','uAlpha','uC0','uC1','uC2','uC3','uGlowPos','uGlowCol','uGlow','uGlowSize','uDensity','uWarp','uGrain','uDrift','uPrecip','uShaft','uFog','uMilk','uDeck','uPuff','uNight','uHaze','uSquash','uTint','uRays','uRayLook','uHalo','uHaloLook','uLut','uLutAmt','uTexV','uCirA','uCirB','uSun','uPolar','uAureole','uWhiten','uPurple','uCrep','uLit','uTintHi','uFloorZ','uFloorH','uDogs','uCorona','uAurora'];
+export const UNIFORM_NAMES=['uRes','uDet','uTime','uSceneOffset','uAlpha','uC0','uC1','uC2','uC3','uGlowPos','uGlowCol','uGlow','uGlowSize','uDensity','uWarp','uGrain','uDrift','uPrecip','uShaft','uFog','uMilk','uDeck','uPuff','uNight','uHaze','uSquash','uTint','uRays','uRayLook','uHalo','uHaloLook','uLut','uLutAmt','uTexV','uCirA','uCirB','uSun','uPolar','uAureole','uWhiten','uPurple','uCrep','uLit','uTintHi','uFloorZ','uFloorH','uDogs','uCorona','uAurora'];
 export const FRAG=`
 precision highp float;
 uniform vec2 uRes;
 uniform float uDet,uTime,uAlpha;
+uniform vec2 uSceneOffset;
 uniform vec3 uC0,uC1,uC2,uC3;
 uniform vec2 uGlowPos;
 uniform vec3 uGlowCol;
@@ -63,7 +64,7 @@ vec3 dogLobe(vec2 p,float side,float separation,float angularUnit,float tail){
 }
 void main(){
   vec2 pixel=gl_FragCoord.xy,uv=pixel/uRes,P=(pixel-.5*uRes)/uDet,K=uRes/uDet;
-  float t=uTime;
+  float t=uTime+uSceneOffset.x;
   vec2 A=P-.018*t*uDrift;
   vec2 q=vec2(field(A+t*vec2(.010,.006)),field(A+vec2(5.2,1.3)-t*vec2(.007,.009)));
   vec2 r=vec2(field(1.4*A+1.1*uWarp*q+vec2(1.7,9.2)+t*vec2(.0035,-.0025)),field(1.4*A+1.1*uWarp*q+vec2(8.3,2.8)-t*vec2(.0025,.0035)));
@@ -139,6 +140,8 @@ void main(){
   }
   c+=uMilk*clamp(f-.46,0.0,.40)*uNight*(.8+.4*uv.y);
 
+  // Weather and stars always use the original clock.
+  t=uTime;
   if(uWhiten!=0.0){
     float z=.5*(alt+sqrt(alt*alt+4.0))+1.0;
     float airMass=1.0/(sin(radians(z))+.15*pow(z+3.885,-1.253));
@@ -232,6 +235,7 @@ void main(){
         c+=vec3(.85,.90,1.0)*star*twinkle*(.25+.75*fract(sh*91.0))*.8*smoothstep(.15,.5,y)*auroraGate;
       }
     }
+    t+=uSceneOffset.y;
     vec3 acc=vec3(0);
     vec3 green=vec3(.05,1.0,.40),lime=vec3(.55,1.0,.20),teal=vec3(.02,.82,.62),pink=vec3(1.0,.16,.36),coral=vec3(1.0,.38,.36),violet=vec3(.42,.20,1.0),auCyan=vec3(.05,.80,1.0),auBlue=vec3(.14,.38,1.0);
     float S=W/1.6;

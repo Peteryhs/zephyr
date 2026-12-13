@@ -4,7 +4,7 @@ export {VERT,FRAG,UNIFORM_NAMES};
 export function drawParams(gl,locations,frame,{width,height,time=0,alpha=1,detail=detUnit(width,height)}={}) {
   const t=frame.look;
   const values={
-    uRes:[width,height],uDet:detail,uTime:time,uAlpha:alpha??1,
+    uRes:[width,height],uDet:detail,uTime:time,uSceneOffset:[0,0],uAlpha:alpha??1,
     uC0:frame.cols[0],uC1:frame.cols[1],uC2:frame.cols[2],uC3:frame.cols[3],uGlowPos:frame.glowPos,uGlowCol:frame.glowCol,uGlow:frame.glowStr,uGlowSize:frame.glowSize,uDensity:frame.dens,
     uWarp:t.warp,uGrain:t.grain,uDrift:frame.drift,uPrecip:frame.precip,uShaft:[t.shaft.strength,t.shaft.coverage,t.shaft.reach],uFog:frame.fog,uMilk:frame.milk,
     uDeck:frame.deck,uPuff:frame.puff,uNight:frame.night,uHaze:frame.haze,uSquash:frame.squash,uTint:frame.tint,uRays:frame.rays,uRayLook:[t.rays.scale,t.rays.falloff],

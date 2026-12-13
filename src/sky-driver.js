@@ -443,7 +443,11 @@ export function createSky(opts = {}) {
     blurTo: 0,
     blurT0: 0,
     skyInRt: false,
-    slowT: 0,
+    slowT: 0, // cloud clock, shared by the field cache and the uncached shader
+    elapsed: 0,
+    curtainOffset: 0,
+    activity: 0,
+    targetActivity: 0,
     driftOff: [0, 0],
     last: 0,
     lastSky: 0,
@@ -527,7 +531,8 @@ export function createSky(opts = {}) {
     }
     gl.uniform2f(U.uRes, canvas.width, canvas.height)
     gl.uniform1f(U.uDet, HS.detUnit(canvas.width, canvas.height))
-    gl.uniform1f(U.uTime, run.slowT)
+    gl.uniform1f(U.uTime, run.elapsed)
+    gl.uniform2f(U.uSceneOffset, run.slowT - run.elapsed, run.curtainOffset)
     gl.uniform2f(U.uDriftOff, run.driftOff[0], run.driftOff[1])
     gl.uniform1f(U.uAurora, run.aurora || 0)
     gl.drawArrays(gl.TRIANGLES, 0, 3)
@@ -615,10 +620,18 @@ export function createSky(opts = {}) {
         run.last = t
         run.lastSky = t
         const adv = dt * (HS.skyState.speed || 1)
-        run.slowT += adv
+        // Integrate velocity, never multiply total elapsed time by a changing
+        // speed. A reply can end or the scene can switch at any point in a fold.
+        const tau = run.targetActivity > run.activity ? 0.65 : 1.1
+        run.activity += (run.targetActivity - run.activity) * (1 - Math.exp(-dt / tau))
+        const boost = run.fps < 1 ? 0 : run.activity
+        const cloudStep = adv * (1 + (run.aurora ? 0 : 2.5 * boost))
+        run.elapsed += adv
+        run.slowT += cloudStep
+        if (run.aurora) run.curtainOffset += adv * 3.5 * boost
         if (run.frame) {
-          run.driftOff[0] += run.frame.drift[0] * adv
-          run.driftOff[1] += run.frame.drift[1] * adv
+          run.driftOff[0] += run.frame.drift[0] * cloudStep
+          run.driftOff[1] += run.frame.drift[1] * cloudStep
         }
         stepScene(dt)
         if (live.fast || run.dirty || !run.frame || t - run.builtAt > BUILD_TTL_MS) build(t)
@@ -755,6 +768,10 @@ export function createSky(opts = {}) {
       if (typeof dir === 'number') want.windDir = dir
       if (typeof speed === 'number') want.wind = speed
       run.dirty = true
+    },
+    setActivity(amount, immediate = false) {
+      run.targetActivity = clamp(Number(amount) || 0, 0, 1)
+      if (immediate) run.activity = run.targetActivity
     },
     setAurora(on) {
       const v = on ? 1 : 0

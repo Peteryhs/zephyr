@@ -69,6 +69,32 @@ const auroraFallbackLayers = [
   'body::before { content: none; }',
 ]
 
+// Animate only the backdrop that this scene already owns. The CSS sky keeps its
+// original brightness cap and native window glass never changes OS preferences.
+const activeBackdrop = (picture, glass) => {
+  if (glass) {
+    const alpha = Number((1 - GLASS.tint).toFixed(4))
+    return [
+      '@property --zf-work-tint { syntax: "<number>"; inherits: false; initial-value: 0; }',
+      '@media (prefers-reduced-motion: no-preference) {',
+      '  html:root:not([data-zephyr-motion="off"]) body { transition: --zf-work-tint 1.6s ease; }',
+      '  html[data-zf-activity="subtle"] body { --zf-work-tint: .035; }',
+      '  html[data-zf-activity="expressive"] body { --zf-work-tint: .08; }',
+      `  html:root[data-zf-backdrop] body { --zf-glass-a: calc(${alpha} + var(--zf-work-tint)); }`,
+      `  html:root[data-hermes-glass-on]:not([data-zf-backdrop]) body { background-color: rgba(${hexTriple(GLASS.ground)}, calc(${alpha} + var(--zf-work-tint))) !important; }`,
+      '}',
+    ]
+  }
+  const base = picture ? 1 : SKY_DISPLAY_BRIGHTNESS
+  return [
+    '@media (prefers-reduced-motion: no-preference) {',
+    '  html:not([data-zephyr-motion="off"])::before { transition: scale 2.6s ease-in-out, filter 1.6s ease; }',
+    `  html[data-zf-activity="subtle"]::before { scale: 1.025; filter: brightness(${base * .97}) saturate(1.10); }`,
+    `  html[data-zf-activity="expressive"]::before { scale: 1.065; filter: brightness(${base * .92}) saturate(1.23); }`,
+    '}',
+  ]
+}
+
 export const skyStyleFor = (date, gl = false, { backdrop = true, chrome = true, split = false, heldPhase } = {}) => {
   const gruv = LOOK_MODE !== 'sunset'
   const glass = gruvboxTinted()
@@ -120,6 +146,7 @@ export const skyStyleFor = (date, gl = false, { backdrop = true, chrome = true, 
               `  background: radial-gradient(circle, ${cssRgba(sky.orb, sky.orbAlpha)} 0%, transparent 62%);`,
               '}',
             ]),
+      ...(!gl ? activeBackdrop(gruv, glass) : []),
     ] : []),
     ...portalBackdropCss({ backdrop, chrome, gl, gruv, glass, sky, zf }),
     ...classicBackdropCss({ backdrop, chrome, gl, gruv, glass, sky, zf }),

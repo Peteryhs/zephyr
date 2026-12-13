@@ -326,7 +326,7 @@ export function registerZephyrSettings({
       const pinList = useValue(snippets.pins)
       const shelfData = useValue(snippets.shelf)
 
-      const [showSample, setShowSample] = useState(false)
+      const previewing = useValue(atmosphere.previewing)
       const [jsonOpen, setJsonOpen] = useState(false)
       const [jsonDraft, setJsonDraft] = useState('')
       const [jsonFeedback, setJsonFeedback] = useState('')
@@ -631,7 +631,7 @@ export function registerZephyrSettings({
         }),
         jsx(ListRow, {
           title: 'Adaptive Atmosphere',
-          description: 'A brief change in the scenery while the focused agent works. Requires Background and Ambient status lights.',
+          description: 'Speed up clouds and northern lights or gently shift a picture while Hermes works. Requires Background, Ambient status lights and Zephyr animations.',
           action: jsx(SegmentedControl, {
             value: strength,
             options: [{ value: 'off', label: 'Off' }, { value: 'subtle', label: 'Subtle' }, { value: 'expressive', label: 'Expressive' }],
@@ -640,16 +640,14 @@ export function registerZephyrSettings({
         }),
         selectedLook === 'custom' && strength !== 'off' ? jsx(ToggleRow, {
           checked: onCustom, label: 'Use atmosphere on my picture',
-          description: 'Sweep your accent colour across the chat background.',
+          description: 'Gently zoom and enrich the colours of your picture while Hermes works.',
           onChange: on => { customAtmosphere.set(on); ctx.storage.set('customAtmosphere', on) },
         }) : null,
-        isAgentLight && isSky && selectedLook !== 'hermes' && strength !== 'off' ? jsx(ListRow, {
+        isAgentLight && isSky && isMotion && selectedLook !== 'hermes' && strength !== 'off' &&
+        (selectedLook !== 'custom' || onCustom) ? jsx(ListRow, {
           title: 'Preview the current scene',
-          description: 'The sample uses stronger contrast to show the detail.',
-          action: jsx(Button, { size: 'sm', variant: 'outline', 'aria-expanded': showSample, onClick: () => setShowSample(!showSample), children: showSample ? 'Hide preview' : 'Preview effect' }),
-        }) : null,
-        showSample && isAgentLight && isSky && selectedLook !== 'hermes' && strength !== 'off' ? jsx('div', {
-          className: 'zf-atmosphere-sample', children: jsx('div', { ...atmosphere.preview(), children: jsx('span', {}) }, selectedLook + strength),
+          description: 'Try the effect on your window background for eight seconds. Reduced motion and stormy skies pause the effect.',
+          action: jsx(Button, { size: 'sm', variant: 'outline', 'aria-pressed': previewing, onClick: atmosphere.preview, children: previewing ? 'Stop preview' : 'Preview effect' }),
         }) : null,
         jsx(ToggleRow, {
           checked: isMotion,

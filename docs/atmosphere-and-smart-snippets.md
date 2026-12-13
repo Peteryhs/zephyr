@@ -1,6 +1,6 @@
 # Zephyr design notes for Adaptive Atmosphere and Smart Snippets
 
-These original design notes target Hermes Desktop Portal at `2e0157dd93`. See the [current controls](../README.md#smart-snippets) for the implemented behavior. The shipped version uses CSS details in the focused chat. The Backwater reflections sit near the lower margin and do not track the painting’s crop.
+These historical proposals target Hermes Desktop Portal at `2e0157dd93`. The shipped version adjusts the shared background directly. See [Adaptive Atmosphere](../README.md#adaptive-atmosphere) and [Smart Snippets](../README.md#smart-snippets) for current behaviour.
 
 ## Adaptive Atmosphere
 

@@ -98,16 +98,16 @@ Choose **Open Snippets library** to edit, duplicate, delete or pin a template ab
 
 ## Adaptive Atmosphere
 
-In **Settings → Plugins → Zephyr → Chat & motion**, choose **Off**, **Subtle** (default) or **Expressive**. Enable Background and Ambient status lights. **Preview effect** shows a higher-contrast sample inside Settings. Custom pictures require a separate opt-in.
+In **Settings → Plugins → Zephyr → Chat & motion**, choose **Off**, **Subtle** (default) or **Expressive**. Enable Background, Ambient status lights and Zephyr animations. **Preview effect** runs the selected setting on your window background for eight seconds. Press it again to stop.
 
-After a short delay, light travels across the full width of the focused chat, behind the conversation. When the reply begins, a second layer of motion plays for up to 16 seconds. Both fade when the turn ends. Each split pane uses its own width.
+If the focused chat is still waiting or working after 450 ms, the shared window background responds. Motion builds while you wait, reaches full speed during the reply and eases back to normal when the turn ends.
 
-- **Aurora** sweeps violet and mint curtains past each other, with a softer reflection travelling at its own pace.
-- **Sky** sends two trails across the sky at different speeds. Their colours follow the time of day.
-- **Gruvbox** sends ripples across the painting or a brass highlight across tinted glass.
-- **Custom** lifts a pair of reflections in your accent colour across your picture.
+- **Sky** speeds up the clouds, up to 3.5× on Expressive. Rain, snow and the time of day keep their normal pace.
+- **Aurora** speeds up the folds and sway of the northern lights, up to 4.5× on Expressive. Stars keep twinkling at their usual pace.
+- **Gruvbox** gently zooms into the painting and deepens its colours. With glass enabled, the existing tint deepens instead.
+- **Custom** uses the same picture treatment if you turn on **Use atmosphere on my picture**.
 
-An approval or clarification pauses movement and places a still glint beside the card. Reduced motion, inactive windows and storm weather suppress movement.
+Approvals, clarification requests, inactive windows and reduced motion pause the response. Storms also pause it in Sky. Without WebGL, Sky and Aurora gently shift the framing and colour of the fallback background.
 
 ## New tabs that suggest
 

@@ -17,122 +17,151 @@ const setup = async (options = {}) => {
   globalThis.clearTimeout = id => timers.delete(id)
   Date.now = () => now
   const tick = ms => { const end = now + ms; while (true) { const entry = [...timers].sort((a,b) => a[1].at-b[1].at)[0]; if (!entry || entry[1].at > end) break; now = entry[1].at; timers.delete(entry[0]); entry[1].fn() } now = end }
-  const children = []
-  const element = () => ({ appendChild(el) { el.parent = this }, dataset: {}, style: { setProperty(k,v) { this[k] = v }, getPropertyValue(k) { return this[k] || '' } }, setAttribute() {}, remove() { this.removed = true; this.parent = null } })
   let card = null
-  const surface = { dataset: { composerTarget: 'a' }, getAttribute: () => null, hasAttribute: () => false, querySelector: () => card, appendChild(el) { el.parent = this }, getBoundingClientRect: () => ({ top: 20, left: 50 }) }
-  const surfaceB = { ...surface, dataset: { composerTarget: 'b' }, querySelector: () => null }
-  const surfaces = [surface, surfaceB]
-  globalThis.document = { body: { appendChild(el) { children.push(el) } }, head: { appendChild(el) { children.push(el) } }, documentElement: { dataset: {} }, createElement() { const el = element(); if (!this.created) this.created = []; this.created.push(el); return el }, querySelectorAll: () => surfaces, hasFocus: () => true, addEventListener() {}, removeEventListener() {} }
+  const surfaces = ['a', 'b'].map(session => ({
+    dataset: { composerTarget: 'tile:' + session },
+    querySelector: () => session === 'a' && card,
+  }))
+  globalThis.document = {
+    body: {}, documentElement: { dataset: {} }, querySelectorAll: () => surfaces, hasFocus: () => true,
+    createElement() { throw new Error('Atmosphere must never create an overlay') },
+  }
   const state = { busy: atom(false), awaitingResponse: atom(false), focusedSessionId: atom('a'), focusedStoredSessionId: atom(null) }
   globalThis.__atmosphereHost = { state }
-  const opts = { level: atom('subtle'), motion: atom(true), agentLight: atom(true), sky: atom(true), appearance: atom('sky'), phase: atom('day'), pin: atom(null), weatherMode: atom('clear'), glassAtom: atom({ tint: 0 }), customEnabled: atom(false), reducedMotion: () => false, ...options }
+  const renderer = { setActivity(amount, immediate) { this.amount = amount; this.immediate = immediate } }
+  const opts = {
+    level: atom('subtle'), motion: atom(true), agentLight: atom(true), sky: atom(true),
+    appearance: atom('sky'), weatherMode: atom('clear'), customEnabled: atom(false),
+    reducedMotion: () => false, getSky: () => renderer, previewing: atom(false), ...options,
+  }
   const { createAtmosphere } = await import('data:text/javascript;base64,' + Buffer.from(source).toString('base64') + '#' + Math.random())
-  const ctl = createAtmosphere(opts), detail = document.created[1]
-  return { state, opts, ctl, detail, surface, surfaceB, tick, card(v) { card = v }, cleanup() { ctl.dispose(); delete globalThis.__atmosphereHost; delete globalThis.document; globalThis.setTimeout = oldTimer; globalThis.clearTimeout = oldClear; Date.now = oldNow } }
+  const ctl = createAtmosphere(opts)
+  return { state, opts, ctl, renderer, data: document.documentElement.dataset, tick, card(v) { card = v; ctl.sync() },
+    cleanup() {
+      ctl.dispose()
+      delete globalThis.__atmosphereHost
+      delete globalThis.document
+      globalThis.setTimeout = oldTimer
+      globalThis.clearTimeout = oldClear
+      Date.now = oldNow
+    },
+  }
 }
 
-test('turns wait before appearing, finish once, and cancel on focus changes', async () => {
+test('quick turns never accelerate the background and long work stays active until idle', async () => {
+  const t = await setup({ level: atom('expressive') })
+  try {
+    t.state.awaitingResponse.set(true); t.tick(449)
+    assert.equal(t.renderer.amount, 0)
+    t.state.awaitingResponse.set(false); t.tick(10)
+    assert.equal(t.renderer.amount, 0)
+    t.state.awaitingResponse.set(true); t.tick(30000)
+    assert.equal(t.renderer.amount, .75)
+    t.state.busy.set(true); t.state.awaitingResponse.set(false); t.tick(60000)
+    assert.equal(t.renderer.amount, 1)
+    t.state.busy.set(false)
+    assert.equal(t.renderer.amount, 0)
+    assert.equal(t.renderer.immediate, false)
+    assert.equal(t.data.zfActivity, undefined)
+  } finally { t.cleanup() }
+})
+
+test('attention and focus changes cancel the previous speed immediately', async () => {
   const t = await setup()
   try {
-    t.state.awaitingResponse.set(true); t.tick(449); assert.equal(t.detail.style.opacity, '0')
-    t.state.awaitingResponse.set(false); t.tick(10); assert.equal(t.detail.style.opacity, '0')
-    t.state.busy.set(true); t.tick(450); assert.equal(t.detail.style.opacity, '0.28')
-    t.tick(16000); assert.equal(t.detail.style.opacity, '0')
-    t.state.busy.set(false); t.state.awaitingResponse.set(true); t.state.focusedSessionId.set('b'); t.tick(500)
-    assert.equal(t.detail.style.opacity, '0'); assert.equal(t.detail.parent, t.surfaceB)
+    t.state.busy.set(true); t.tick(450)
+    assert.equal(t.renderer.amount, .45)
+    t.card({}); t.tick(1000)
+    assert.equal(t.renderer.amount, 0)
+    assert.equal(t.renderer.immediate, true)
+    t.state.focusedSessionId.set('b'); t.tick(450)
+    assert.equal(t.renderer.amount, .45)
+    t.state.focusedSessionId.set('a')
+    assert.equal(t.renderer.amount, 0)
+    assert.equal(t.renderer.immediate, true)
   } finally { t.cleanup() }
 })
 
-test('attention is static and scene settings and custom preview are respected', async () => {
-  const t = await setup()
+test('preview uses the current backdrop for eight seconds, supports cancellation and requires picture consent', async () => {
+  const t = await setup({ appearance: atom('custom'), getSky: () => null })
   try {
-    t.card({ getBoundingClientRect: () => ({ top: 80, left: 200 }) })
-    t.state.busy.set(true)
-    assert.equal(t.detail.dataset.state, 'attention'); assert.equal(t.detail.style['--zf-attention-left'], '118px')
-    t.opts.appearance.set('gruvbox'); assert.equal(t.detail.dataset.scene, 'backwater')
-    t.opts.glassAtom.set({ tint: 0.5 }); assert.equal(t.detail.dataset.scene, 'glass')
-    t.opts.appearance.set('custom'); assert.equal(t.detail.style.opacity, '0')
-    assert.equal(t.ctl.preview()['data-scene'], 'custom'); assert.equal(t.detail.style.opacity, '0')
-    t.tick(3000); assert.equal(t.detail.style.opacity, '0')
-    t.opts.customEnabled.set(true); assert.equal(t.detail.style.opacity, '0.13')
-    t.opts.level.set('off'); assert.equal(t.detail.style.opacity, '0')
-  } finally { t.cleanup() }
-  assert.equal(t.detail.removed, true)
-})
-
-
-test('reduced motion, hidden windows and live storms keep the cue static', async () => {
-  let weather = 95
-  const t = await setup({ getWeatherCode: () => weather })
-  try {
-    t.opts.weatherMode.set('live'); t.state.busy.set(true); t.tick(450)
-    assert.equal(t.detail.dataset.moving, 'false')
-    weather = 3; t.opts.phase.set('dawn'); assert.equal(t.detail.dataset.moving, 'false')
-    document.hidden = true; t.opts.phase.set('day'); assert.equal(t.detail.dataset.moving, 'false')
-    document.hidden = false; t.opts.motion.set(false); assert.equal(t.detail.dataset.moving, 'false')
-    assert.equal(t.detail.style.transition, 'none')
-  } finally { t.cleanup() }
-})
-
-test('slow first responses and repeated waits preserve the remaining drift time', async () => {
-  const t = await setup({ appearance: atom('aurora') })
-  try {
-    t.state.awaitingResponse.set(true)
-    t.state.busy.set(true)
-    t.tick(30000)
-    assert.equal(t.detail.dataset.state, 'waiting')
-    assert.equal(t.detail.dataset.moving, 'true')
-    assert.equal(t.detail.style.opacity, '0.21')
-    t.state.awaitingResponse.set(false)
-    t.tick(6000)
-    t.state.awaitingResponse.set(true)
-    t.tick(20000)
-    t.state.awaitingResponse.set(false)
-    t.tick(9999)
-    assert.equal(t.detail.dataset.state, 'working')
-    assert.equal(t.detail.style.opacity, '0.21')
+    t.ctl.preview()
+    assert.equal(t.ctl.previewing.get(), false)
+    t.opts.customEnabled.set(true); t.ctl.preview(); t.tick(7999)
+    assert.equal(t.data.zfActivity, 'subtle')
+    assert.equal(t.ctl.previewing.get(), true)
     t.tick(1)
-    assert.equal(t.detail.style.opacity, '0')
-    assert.equal(t.detail.dataset.moving, 'settling')
-    t.opts.phase.set('night')
-    t.tick(1000)
-    assert.equal(t.detail.style.opacity, '0')
+    assert.equal(t.data.zfActivity, undefined)
+    assert.equal(t.ctl.previewing.get(), false)
+    t.ctl.preview(); t.ctl.preview()
+    assert.equal(t.data.zfActivity, undefined)
+    t.ctl.preview()
   } finally { t.cleanup() }
+  assert.equal(t.data.zfActivity, undefined)
+  assert.equal(t.ctl.previewing.get(), false)
 })
 
-test('each scene has two visible levels and respects Off during a reply', async () => {
-  const t = await setup({ customEnabled: atom(true) })
+test('live storms suppress Sky, and reduced motion, hidden and unfocused windows stop acceleration', async () => {
+  let weather = 95, reduced = false
+  const t = await setup({ getWeatherCode: () => weather, reducedMotion: () => reduced, weatherMode: atom('live') })
   try {
-    t.state.busy.set(true)
-    t.tick(450)
-    for (const scene of ['sky', 'aurora', 'backwater', 'glass', 'custom']) {
-      t.opts.glassAtom.set({ tint: scene === 'glass' ? 0.5 : 0 })
-      t.opts.appearance.set(['backwater', 'glass'].includes(scene) ? 'gruvbox' : scene)
-      assert.equal(t.detail.dataset.scene, scene)
-      t.opts.level.set('subtle')
-      const subtle = Number(t.detail.style.opacity)
-      t.opts.level.set('expressive')
-      assert.ok(subtle > 0 && Number(t.detail.style.opacity) > subtle)
-      t.opts.level.set('off')
-      assert.equal(t.detail.style.opacity, '0')
-      assert.equal(t.detail.dataset.moving, 'false')
+    t.state.busy.set(true); t.tick(550)
+    assert.equal(t.renderer.amount, 0)
+    weather = 3; t.ctl.sync(); t.tick(550)
+    assert.equal(t.renderer.amount, .45)
+    t.opts.weatherMode.set('storm')
+    assert.equal(t.renderer.amount, 0)
+    t.opts.appearance.set('aurora'); t.tick(550)
+    assert.equal(t.renderer.amount, .45)
+    for (const toggle of [v => { document.hidden = v }, v => { document.hasFocus = () => !v }, v => { reduced = v }]) {
+      toggle(true); t.ctl.sync()
+      assert.equal(t.renderer.amount, 0)
+      assert.equal(t.renderer.immediate, true)
+      toggle(false); t.ctl.sync(); t.tick(450)
+      assert.equal(t.renderer.amount, .45)
     }
   } finally { t.cleanup() }
 })
 
-test('switching chats clears a visible effect and cancels its deadline', async () => {
-  const t = await setup()
+test('scene, level and master settings take effect during a turn', async () => {
+  const t = await setup({ customEnabled: atom(true) })
   try {
-    t.state.busy.set(true); t.tick(5000)
-    t.state.focusedSessionId.set('b')
-    assert.equal(t.detail.style.opacity, '0')
-    assert.equal(t.detail.style.transition, 'none')
-    t.state.busy.set(false); t.state.busy.set(true); t.tick(12000)
-    assert.equal(t.detail.parent, t.surfaceB)
-    assert.equal(t.detail.dataset.moving, 'true')
-    t.state.busy.set(false)
-    assert.equal(t.detail.dataset.moving, 'settling')
-    assert.equal(t.detail.style.opacity, '0')
+    t.state.busy.set(true)
+    for (const scene of ['sky', 'aurora', 'gruvbox', 'custom']) {
+      t.opts.appearance.set(scene)
+      t.opts.level.set('subtle'); t.tick(450)
+      assert.equal(t.data.zfActivity, 'subtle')
+      assert.equal(t.renderer.amount, .45)
+      t.opts.level.set('expressive')
+      assert.equal(t.data.zfActivity, 'expressive')
+      assert.equal(t.renderer.amount, 1)
+      t.opts.level.set('off')
+      assert.equal(t.data.zfActivity, undefined)
+      assert.equal(t.renderer.amount, 0)
+    }
+    t.opts.level.set('expressive')
+    for (const key of ['motion', 'agentLight', 'sky', 'customEnabled']) {
+      t.tick(450)
+      assert.equal(t.renderer.amount, 1)
+      t.opts[key].set(false)
+      assert.equal(t.renderer.amount, 0)
+      t.opts[key].set(true)
+    }
+    t.opts.appearance.set('hermes'); t.tick(500)
+    assert.equal(t.renderer.amount, 0)
+  } finally { t.cleanup() }
+})
+
+test('a replacement renderer joins the current turn and disposal releases it', async () => {
+  let amount = null, current = null
+  const t = await setup({ getSky: () => current })
+  try {
+    t.state.busy.set(true); t.tick(500)
+    current = { setActivity(v) { amount = v } }
+    t.ctl.sync()
+    assert.equal(amount, .45)
+    t.ctl.dispose()
+    t.state.busy.set(false); t.state.busy.set(true); t.tick(500)
+    assert.equal(amount, 0)
   } finally { t.cleanup() }
 })

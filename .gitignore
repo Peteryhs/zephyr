@@ -6,3 +6,6 @@
 artifacts/reply-legibility/
 # Local Aurora captures, installed-plugin snapshots and backup helpers.
 artifacts/aurora-perf/
+
+# Local release archives and checksums
+/dist/

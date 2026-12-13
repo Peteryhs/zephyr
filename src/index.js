@@ -73,7 +73,7 @@ import { createFileController } from './files.js'
 export default {
   id: 'zephyr',
   name: 'Zephyr',
-  description: 'Lights Hermes with the real sky: time-of-day themes, a live weather sky, sky-tinted glass, snippet cards and scoped suggestions.',
+  description: 'Bring live skies, scheduled scenes and reusable prompt templates to Hermes Desktop Portal.',
 
   register(ctx) {
     if (isTransparentHermesWindow()) return

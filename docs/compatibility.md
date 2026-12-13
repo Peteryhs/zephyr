@@ -66,7 +66,7 @@ The host sky wrapper exposes a cadence-only `backdrop(bounds)` read of its exist
 
 | Target | Revision | Scope & status |
 | --- | --- | --- |
-| Hermes Desktop **Portal** (Simple & Advanced) | `v1.0.1` (`1432f26`), `main` (`b34a0c1`) | Primary shell target; uses `:root:root[data-shell='portal']` surface tokens, `composer.top` (`useComposerSession`) + `composer.underside`, `statusBar.right`, and `panes` (`hideOnly: true`). |
+| Hermes Desktop **Portal** (Simple & Advanced) | `2e0157dd93` | Primary v1.5 target. Uses `data-shell="portal"`, the composer dock, zone panes and native plugin contributions. |
 | Hermes Desktop **Classic** | `v1.0.1` (`1432f26`), `main` (`b34a0c1`) | Supported via isolated `html:not([data-shell='portal'])` backdrop/chrome adapters without interfering with Portal. |
 | Gateway-served `hermes webapp` | Shared renderer | Shares DOM & plugin ESM contract; discovery/file-bridge differences and clipboard/picker fallbacks require live gateway smoke verification. |
 
@@ -85,24 +85,31 @@ The host sky wrapper exposes a cadence-only `backdrop(bounds)` read of its exist
 | `::snippet` cards, preview drawer & two-group Shelf | **Keep / Host gap** | `::snippet` cards, dockable `panes` library (`hideOnly: true`), keyboard/Escape preview drawer, `host.composer.insertText` + clipboard fallback, `above`/`below` shelf (4 tiles each), HTML5 DnD + resize/keyboard controls work cleanly. Typed status tiles (`gateway`, `model`, `cwd`, `tokens`) remain interactive; arbitrary third-party status items show saved label/order, a **Check System status** / Settings link, and remove action. |
 | Scoped “Pick up where you left off” | **Keep** | Single up-to-3 row scoped per `connectionId::profile`; discards stale async fetches across switches; promotes legacy unowned records only on unique ID match. |
 | Inline HTML `::preview` shrink fix | **Keep while needed** | Narrow `MutationObserver` shim (`src/preview-shim.js`) rewrites Hermes’s exact `Math.max(d.scrollHeight, b.scrollHeight)` expression inside sandboxed `srcdoc` frames so collapsing cards shrink below the default viewport height. |
+| Scene schedule | **New** | Up to 12 local changes by time, sunrise or sunset. Scheduling starts off. Manual overrides expire at the next change. |
+| Adaptive Atmosphere | **New** | The focused pane gathers colour while waiting, then drifts for up to 16 seconds of work. Reduced motion keeps the effect static. |
+| Smart Snippets | **New** | Templates live under each connection and profile. Use the composer bookmark, the **+** menu or **Fill Zephyr snippet**. Insertion leaves the draft unsent. |
 
 ## Storage Schema v2 & Rollback
 
-1. **Non-destructive upgrade**: Installing the revamped `plugin.js` over `<HERMES_HOME>/desktop-plugins/zephyr/` runs `migrateStorage()` field-by-field before writing `schemaVersion: 2`.
-2. **Rollback safe**: Legacy keys (`collapseWork`, `turnTimes`, `liveStarts`, `recents`, `glass`, `statusPins`, `zephyr.arc.v1`, `pins`, `shelf`) are never deleted or overwritten in-place, so restoring the previous `plugin.js` bundle recovers prior state cleanly.
+1. **Upgrade.** Keep the `zephyr` directory and plugin ID. On load, `migrateStorage()` converts legacy Glass opacity to Gruvbox tint, validates saved preferences, deduplicates pins and normalises shelf entries. The storage schema stays at version 2, separate from the plugin version.
+2. **Rollback.** Back up the previous plugin files outside the watched directory. Restoring them and reloading Hermes reverts the code. Settings live in Hermes storage, so restoring files does not reverse normalisation or make new template features available in older versions.
 3. **Teardown**: On unload, disable, or double hot-reload, Zephyr aborts in-flight fetches (`AbortController`), clears all timers, listeners, observers, WebGL/DOM backdrops, `#zephyr-motion-style`, `#zephyr-sky-style`, `#zephyr-snippet-style`, `#zephyr-home-style`, and `#zf-focus-pill`.
 
-## Verification Ledger
+## Verification for v1.5.0
 
-### Executed & verified in this environment
-- **Bundle & engine sync (`npm run check`)**: Verified `src/*`, `sky/*`, and `recents/engine.js` assemble cleanly into standalone `plugin.js` with zero unexpected bare imports.
-- **Unit & contract suite (`npm test`)**: All **157 / 157** tests across 23 suites pass (Schema v2 migration, Gruvbox tint, contrast solver, Focus/ambient states, wide sidebar, snippets/shelf/scoped recents, Portal CSS states, and legacy storage preservation).
-- **Sky math & visual rig (`npm run rig`)**: All **47 / 47** checks pass.
-- **Hermes import preflight (`tests/hermes-import-preflight.test.mjs`)**: Verified the real `runtime-loader.ts` specifier scanner/rewriter and `sdk/index.ts` exports (including recursive `export *` re-exports such as `useComposerSession`) from both **Hermes `v1.0.1` (`1432f26`)** and **Hermes `main` (`b34a0c1`)**.
-- **Headless Chromium 158 Portal harness**: Executed real `plugin.js` against Hermes’s extracted redesign stylesheets (`portal-artwork.css`, `portal-shell.css`, `portal-composer.css`, `tokens/color.css`, `portal-sidebar.css`) with SwiftShader WebGL; verified all 6 end-to-end checks (backdrop transparency & `[data-zone-pane='files']` / `[data-overlay-surface]` readability across styling on/off, night no-op vs bright picture 4.9:1 reply wash, breakpoints `639px` / `640px` / `1023px` / `1024px` / `460px` short collapse / `340px` 1-column split with zero horizontal overflow, `::preview` iframe shrink 320px -> 60px, Focus mode with approval card visibility & theme handoff, and double reload/dispose cleanup).
+- `npm run check` verifies the generated module, its allowed imports and the embedded engines.
+- `npm test` passed all 197 tests with browser tooling and all three Hermes source snapshots available. The real loader and SDK checks covered Portal `2e0157dd93`, Hermes v1.0.1 `1432f26` and `b34a0c1`. These check import rewriting and named SDK exports.
+- Chromium fixtures covered the landing screen, composer, side panels, settings, menus, tooltips, response animation, scroll fades and sky contrast.
+- `npm run rig` passed 51 checks with a mock WebGL context. It checks plugin wiring, shader setup, weather uniforms, fallback and cleanup.
 
-### Remaining manual checks outside headless VM
-- **Installed Electron app binary**: Launch Hermes `v1.0.1` (`1432f26`) and `main` (`b34a0c1`) stock vs. Zephyr over `<HERMES_HOME>/desktop-plugins/zephyr/` to verify GPU compositor frames, multi-window focus/theme isolation, and real React Portal fiber timing.
-- **Native OS Glass / Vibrancy**: Verify macOS Vibrancy and Windows Acrylic/Mica alongside Zephyr's `Window Glass` tint path and no-glass fallback.
-- **Gateway `hermes webapp`**: Smoke-test plugin discovery, clipboard fallback (`attach`), local file picker fallbacks when the desktop bridge is absent, and offline solar/weather behavior.
+## Desktop smoke checks
 
+The following need a running Hermes installation.
+
+1. Extract the ZIP into `<HERMES_HOME>/desktop-plugins/`. Reload twice and confirm there is one Zephyr settings entry and one background. Check saved pins and the Gruvbox painting.
+2. Try Simple and Advanced layouts. Open a split chat, toggle the sidebar and check the model picker, tooltips, attachments and composer at narrow widths.
+3. Start a slow reply. Check the waiting animation, the transition to streaming and the approval prompt. Switch chats and check that the effect follows only the focused session.
+4. Insert a template from the bookmark and verify the text stays in the intended draft. Set a scene change, temporarily override it and resume the schedule.
+5. Check GPU rendering and native window glass on the target OS. Verify that disabling Zephyr restores Hermes styling and that a second window keeps its own focus state.
+
+The gateway web app still needs separate checks for plugin discovery, clipboard fallback and local picture selection.

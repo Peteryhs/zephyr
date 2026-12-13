@@ -2,13 +2,30 @@
   <img src="assets/banner.jpg" alt="Zephyr: Hermes Agent under different skies and paintings" width="100%">
 </p>
 
-# 
+# Zephyr for Hermes Desktop
 
-A better UI for the Hermes Agent desktop app: better backgrounds, a live sky behind the app, and more refined UI everywhere.
+Zephyr brings a live sky, scheduled scenes and reusable prompt templates to Hermes Desktop. Version 1.5 supports the new **Portal** interface in Simple and Advanced modes and keeps separate styling for Classic.
 
-<p align="center">
-  <img src="assets/app-sky.png" alt="The Zephyr home screen, with the live sky behind it" width="100%">
-</p>
+[Release notes for v1.5.0](docs/releases/v1.5.0.md) · [Smart Snippets](#smart-snippets) · [Adaptive Atmosphere](#adaptive-atmosphere) · [Scene schedule](#scene-schedule)
+
+## Install or update
+
+1. Download **zephyr-v1.5.0.zip** from [GitHub Releases](https://github.com/Peteryhs/zephyr/releases). If you're upgrading, save a copy of the old Zephyr folder outside the plugins directory first.
+2. Extract the archive's **zephyr** folder into `<HERMES_HOME>/desktop-plugins/`. Merge it with the existing folder when upgrading. Check that the files are inside a single `zephyr` folder.
+
+   ```text
+   desktop-plugins/
+   └── zephyr/
+       ├── plugin.js
+       ├── assets/backwater.jpg
+       └── LICENSE
+   ```
+
+3. Reload Hermes and open **Settings → Plugins → Zephyr**. Select **Sky**, **Aurora**, **Gruvbox** or **Custom**. Try **Scene schedule** for automatic changes or the bookmark beside **+** for Smart Snippets.
+
+For a manual install, copy [plugin.js](plugin.js) and [assets/backwater.jpg](assets/backwater.jpg) into the same layout. If you already have the painting, replacing just `plugin.js` is enough.
+
+Zephyr migrates saved settings, pins and shelf entries on load. To roll back, restore your previous files and reload Hermes. Older versions may not recognise new settings or templates. See [compatibility and migration](docs/compatibility.md#portal--classic-compatibility-targets).
 
 ## Background
 
@@ -30,31 +47,27 @@ A live sky over your window, from your own clock and weather.
   <img src="assets/sky-weather.png" alt="Clear, cloudy, storm and fog" width="100%">
 </p>
 
-The status-bar picker shows your current look, such as “Sky · Live” or “Aurora”. Open it to choose a look or hold a time of day.
+Change your look or hold a time of day in **Settings → Plugins → Zephyr**. The quick picker is also available in the System menu in Portal Simple and in layouts with a status bar.
 
 ### Gruvbox theme
 
 *The Backwater* (C. W. Wyllie, 1903) behind tinted glass, dressed from gruvbox's own element table: cream text, green glass, amber accent.
 
-Settings > Zephyr > Gruvbox has one **Tint** slider: 0 keeps this painting and its original styling; higher values reveal more of the desktop through flat panels. **Choose wallpaper…** matches the colours and supplies a blurred wallpaper backdrop. Without a wallpaper or native window glass, the ground stays solid. Existing Glass settings migrate to Gruvbox with their colours and transparency preserved.
+Select **Gruvbox** in Zephyr settings. Set **Gruvbox tint** to 0 for the painting or raise it to reveal more of the desktop. **Choose wallpaper…** matches the colours and supplies a blurred wallpaper backdrop. Without a wallpaper or native window glass, the ground stays solid. Existing Glass settings migrate to Gruvbox with their colours and transparency preserved.
 
-<p align="center">
-  <img src="assets/app-gruvbox.jpg" alt="Zephyr Gruvbox: a painting behind glass, on the home screen" width="100%">
-</p>
+### Aurora and Custom
 
-**Custom** is the same machinery with your own picture: `zephyr-theme.json`, created by Settings > Zephyr > Theme file, holds every colour, opacity and filter, and a save applies in two seconds.
+**Aurora** pairs an indigo night sky with stars and moving curtains of light. Choose clear weather for the strongest effect. Returning to Sky restores your previous time of day.
+
+**Custom** uses your own picture. Open **Picture & glass** to adjust the image, colours and opacity, or import and export the theme as JSON.
 
 ## Interface
 
-- **Portal & Classic support.** Designed for the redesigned Hermes Desktop **Portal** shell (Simple & Advanced) while keeping Classic adapters isolated. Native **Worked for** finished-work disclosure, tab cycling (`Ctrl+Tab` / `Ctrl+PageDown`), narrow/medium sidebar folding, Sessions/Bots navigation, native Window Glass translucency settings, and global form/overlay primitives belong to Hermes.
-- **Wide floating sidebar (`>= 1024px`).** At wide window widths, the sidebar button lets you toggle between docked and hover-to-reveal floating mode without overriding `Cmd/Ctrl+S`.
-- **Focus mode & narrow margins.** Hide navigation, tab strips, and status chrome into a clean reading view via `zephyr.focusMode` (defaults unassigned so `⌘.`/`Ctrl+.` stays with Command Center) with an accessible in-stage exit pill that always keeps approval cards visible. The optional **46 rem** reading column fits alongside Hermes's Comfortable / Wide / Full widths and keeps working even with Zephyr styling or theme active.
-- **Scoped motion & quick picker.** Zephyr's `motion` setting controls its own gallery, drawer, shelf, floating sidebar hover, Focus mode, and ambient effects (140–280 ms opacity/transform, instant under reduced motion). `phase-chip` stays reachable in `statusBar.right` and the Simple System menu.
-- **Reply legibility.** Assistant replies get a soft, unframed fill when their backdrop needs more contrast against bright skies or Custom images (4.5:1 target), while already-readable replies—including night skies and native light/dark themes—stay untouched. Code blocks and inline cards keep one readable ground inside the reply.
-
-<p align="center">
-  <img src="assets/folded.png" alt="Folded work: one line, and the same steps opened" width="100%">
-</p>
+- **Portal layout.** A solid rail frames the tinted side panels and transparent chat. The new-chat wordmark and composer sit together in the centre. Messages fade at the scroll edges, and the composer stays readable over older replies.
+- **Native controls.** Hermes handles tab cycling, the **Worked for** summary, narrow sidebars and window glass. Zephyr matches the model picker, menus and tooltips to your scene.
+- **Wide floating sidebar.** At widths of 1024 px and above, switch between a docked sidebar and one that opens on hover.
+- **Focus mode.** Hide navigation while keeping approvals and an exit button in reach. Assign a shortcut under **Keyboard Shortcuts** or use **Chat & motion**. An optional 46 rem reading column works alongside Hermes's own width choices.
+- **Reply legibility.** Zephyr adds a soft fill behind assistant replies when needed for contrast. The target is 4.5:1. See [how contrast is measured](docs/reply-legibility.md).
 
 ## Snippets and the shelf
 
@@ -83,7 +96,7 @@ In a narrow chat, use **+ → Insert Zephyr snippet**. The one-pin shortcut stil
 
 Choose **Open Snippets library** to edit, duplicate, delete or pin a template above or below the composer. Shelf tiles follow template edits. Select several items to combine templates and plain snippets in selection order. Matching definitions share one input. Definitions and template shelf references are saved per connection and profile. The template library saves defaults but does not remember answers entered while filling a form.
 
-### Adaptive Atmosphere
+## Adaptive Atmosphere
 
 In **Settings → Plugins → Zephyr → Chat & motion**, choose **Off**, **Subtle** (default) or **Expressive**. Enable Background and Ambient status lights. **Preview effect** shows a higher-contrast sample inside Settings. Custom pictures require a separate opt-in.
 
@@ -95,21 +108,13 @@ In genuinely blank new tabs or secondary drafts, a single **Pick up where you le
 
 It learns locally from session focuses and completed turns, keeps the visible snapshot steady while you read, excludes pinned, focused, hidden, or short quick chats (six messages or fewer, three of yours, never returned to on another day), and can be paused or forgotten per scope in **Settings > Plugins > Zephyr**.
 
-## Install, upgrade & rollback
-
-1. Download `plugin.js` and `assets/backwater.jpg` from this repository.
-2. Put them in `<HERMES_HOME>/desktop-plugins/zephyr/` (with `backwater.jpg` at `assets/backwater.jpg`, or clone the repo directly into that folder).
-3. Restart or reload Hermes. Zephyr appears under **Settings > Plugins > Zephyr** and registers one **Zephyr** theme entry (`zephyr-sky`).
-
-- **In-place upgrade & rollback:** Replacing an earlier `plugin.js` automatically runs Schema v2 field migration while keeping legacy keys untouched on disk (`collapseWork`, `turnTimes`, `liveStarts`, `recents`, `glass`, `statusPins`, `zephyr.arc.v1`, `pins`, `shelf`), so rolling back to the previous bundle preserves saved settings and content. Delete the folder and restart to uninstall completely. See [the compatibility guide](docs/compatibility.md) for Portal/Classic feature parity and host-gap details.
-
 ## Settings
 
 Choose **Sky**, **Aurora**, **Gruvbox**, or **Custom** in the appearance gallery under **Settings > Plugins > Zephyr**. Sky follows the sun or holds Dawn, Sunrise, Day, Sunset, or Night. Aurora holds night with clear weather initially and preserves your prior Sky phase on switch-back. Weather choices are remembered separately per look.
 
 **Background** hides scenery while keeping the look’s colours; **Zephyr styling** toggles panels and materials independently; **Tint the accent** controls host accent handoff. Custom exposes its uploaded/URL/local picture editor and JSON round-trip. **Use Hermes appearance** restores your last valid host theme for the active profile and stops sky rendering while keeping chat preferences, Focus mode, margins, and snippets available.
 
-**Reply legibility**, under Chat, is on by default. Turning it off removes the reply fill and all nested-surface adjustments. The contrast model and measurement limits are in [the implementation report](docs/reply-legibility.md).
+**Reply legibility** in the appearance controls is on by default. Turning it off removes the reply fill and all nested-surface adjustments. The contrast model and measurement limits are in [the implementation report](docs/reply-legibility.md).
 
 ### Scene schedule
 
@@ -131,13 +136,14 @@ Reply legibility samples the sky’s retained image or decoded picture pixels on
 
 ## Privacy
 
-No location prompt: Zephyr reads a nearby city from your time zone, then asks Open-Meteo for sunrise, sunset and weather. Nothing else leaves your computer, and scoped suggestions stay on disk.
+Zephyr uses your time zone to estimate a nearby city for Open-Meteo sunrise, sunset and weather requests. It does not request precise device location. Remote wallpaper URLs contact the image host. Session suggestions stay local to the connection and profile.
 
 ## For developers
 
 - Modular sources live under `src/` (`src/styles/`, `src/home.js`, `src/snippets.js`, `src/sky-driver.js`, etc.), with generated engines in `sky/` and `recents/engine.js`.
 - Run `npm run build` to regenerate the standalone ES module `plugin.js` (whose only external imports are `@hermes/plugin-sdk`, `react`, `react/jsx-runtime`, and `react/jsx-dev-runtime`).
-- Before a pull request: run `npm run build && npm run check && npm test && npm run rig` (including the Hermes `runtime-loader.ts` import preflight), then verify inside the live Hermes Electron / webapp host.
+- Run `npm run build && npm run check && npm test && npm run rig` with Node 24. Browser tests need Playwright, Chromium and pngjs. Point `ZEPHYR_PORTAL_SOURCE` at a Hermes checkout to exercise its runtime loader and SDK. Check for skipped tests before release.
+- To package a release, update the version in `package.json`, rebuild, verify and commit the release files. Run `npm run package` in a Git checkout. It checks the build and creates a versioned install ZIP and SHA-256 file in `dist/` from the current commit. Run the [desktop smoke checks](docs/compatibility.md#desktop-smoke-checks) before publishing.
 
 ## Credits
 

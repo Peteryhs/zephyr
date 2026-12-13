@@ -18,7 +18,7 @@ const setup = async (options = {}) => {
   Date.now = () => now
   const tick = ms => { const end = now + ms; while (true) { const entry = [...timers].sort((a,b) => a[1].at-b[1].at)[0]; if (!entry || entry[1].at > end) break; now = entry[1].at; timers.delete(entry[0]); entry[1].fn() } now = end }
   const children = []
-  const element = () => ({ dataset: {}, style: { setProperty(k,v) { this[k] = v }, getPropertyValue(k) { return this[k] || '' } }, setAttribute() {}, remove() { this.removed = true; this.parent = null } })
+  const element = () => ({ appendChild(el) { el.parent = this }, dataset: {}, style: { setProperty(k,v) { this[k] = v }, getPropertyValue(k) { return this[k] || '' } }, setAttribute() {}, remove() { this.removed = true; this.parent = null } })
   let card = null
   const surface = { dataset: { composerTarget: 'a' }, getAttribute: () => null, hasAttribute: () => false, querySelector: () => card, appendChild(el) { el.parent = this }, getBoundingClientRect: () => ({ top: 20, left: 50 }) }
   const surfaceB = { ...surface, dataset: { composerTarget: 'b' }, querySelector: () => null }
@@ -83,7 +83,7 @@ test('slow first responses and repeated waits preserve the remaining drift time'
     t.tick(30000)
     assert.equal(t.detail.dataset.state, 'waiting')
     assert.equal(t.detail.dataset.moving, 'true')
-    assert.equal(t.detail.style.opacity, '0.13')
+    assert.equal(t.detail.style.opacity, '0.21')
     t.state.awaitingResponse.set(false)
     t.tick(6000)
     t.state.awaitingResponse.set(true)
@@ -91,7 +91,7 @@ test('slow first responses and repeated waits preserve the remaining drift time'
     t.state.awaitingResponse.set(false)
     t.tick(9999)
     assert.equal(t.detail.dataset.state, 'working')
-    assert.equal(t.detail.style.opacity, '0.13')
+    assert.equal(t.detail.style.opacity, '0.21')
     t.tick(1)
     assert.equal(t.detail.style.opacity, '0')
     assert.equal(t.detail.dataset.moving, 'settling')

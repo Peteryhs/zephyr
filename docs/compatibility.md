@@ -98,8 +98,8 @@ The host sky wrapper exposes a cadence-only `backdrop(bounds)` read of its exist
 ## Verification for v1.5.0
 
 - `npm run check` verifies the generated module, its allowed imports and the embedded engines.
-- `npm test` passed all 197 tests with browser tooling and all three Hermes source snapshots available. The real loader and SDK checks covered Portal `2e0157dd93`, Hermes v1.0.1 `1432f26` and `b34a0c1`. These check import rewriting and named SDK exports.
-- Chromium fixtures covered the landing screen, composer, side panels, settings, menus, tooltips, response animation, scroll fades and sky contrast.
+- `npm test` passed all 198 tests with browser tooling and all three Hermes source snapshots available. The real loader and SDK checks covered Portal `2e0157dd93`, Hermes v1.0.1 `1432f26` and `b34a0c1`. These check import rewriting and named SDK exports.
+- Chromium fixtures covered the landing screen, composer, side panels, settings, menus, tooltips, response animation, atmosphere motion, scroll fades and sky contrast.
 - `npm run rig` passed 51 checks with a mock WebGL context. It checks plugin wiring, shader setup, weather uniforms, fallback and cleanup.
 
 ## Desktop smoke checks

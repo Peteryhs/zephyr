@@ -649,7 +649,7 @@ export function registerZephyrSettings({
           action: jsx(Button, { size: 'sm', variant: 'outline', 'aria-expanded': showSample, onClick: () => setShowSample(!showSample), children: showSample ? 'Hide preview' : 'Preview effect' }),
         }) : null,
         showSample && isAgentLight && isSky && selectedLook !== 'hermes' && strength !== 'off' ? jsx('div', {
-          className: 'zf-atmosphere-sample', children: jsx('div', atmosphere.preview(), selectedLook + strength),
+          className: 'zf-atmosphere-sample', children: jsx('div', { ...atmosphere.preview(), children: jsx('span', {}) }, selectedLook + strength),
         }) : null,
         jsx(ToggleRow, {
           checked: isMotion,

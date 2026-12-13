@@ -100,7 +100,14 @@ Choose **Open Snippets library** to edit, duplicate, delete or pin a template ab
 
 In **Settings → Plugins → Zephyr → Chat & motion**, choose **Off**, **Subtle** (default) or **Expressive**. Enable Background and Ambient status lights. **Preview effect** shows a higher-contrast sample inside Settings. Custom pictures require a separate opt-in.
 
-After a short delay, a detail gathers at the edge of the focused chat. When the reply starts, it drifts for up to 16 seconds and fades away. Time spent waiting for the first response doesn't shorten the drift. Sky uses paired wisps tinted by the time of day, Aurora uses a mint and violet fold, Gruvbox adds broken copper reflections near the lower margin, and tinted Gruvbox uses a brass sheen. Custom uses your accent color. An approval or clarification pauses movement and places a still glint beside the card. Reduced motion, inactive windows and storm weather suppress movement.
+After a short delay, light gathers along the edges of the focused chat. When the reply begins, the scene moves for up to 16 seconds, then fades. A slow first response still gets the full sequence.
+
+- **Aurora** sweeps violet and mint curtains past each other, with a softer reflection on the opposite edge.
+- **Sky** sends two trails across the upper margin at different speeds. Their colours follow the time of day.
+- **Gruvbox** sends ripples across the painting or a brass highlight down tinted glass.
+- **Custom** lifts a pair of reflections in your accent colour along the edge of your picture.
+
+An approval or clarification pauses movement and places a still glint beside the card. Reduced motion, inactive windows and storm weather suppress movement.
 
 ## New tabs that suggest
 

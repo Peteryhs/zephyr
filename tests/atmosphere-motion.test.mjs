@@ -11,8 +11,8 @@ test('scene layers move during the wait and take distinct paths through a reply'
     const page = await browser.newPage({ viewport: { width: 960, height: 640 }, reducedMotion: 'no-preference' })
     await page.setContent(`<!doctype html><style>
       body { margin:0; background:#101020 }
-      [data-chat-surface] { position:relative; height:100vh }
-    </style><div data-chat-surface></div>`)
+      [data-chat-surface] { isolation:isolate; position:relative; height:100vh }
+    </style><div data-chat-surface class="isolate"></div>`)
     const source = await readFile(new URL('../src/atmosphere.js', import.meta.url), 'utf8')
     await page.addScriptTag({ content: source.replace("import { host } from '@hermes/plugin-sdk'", 'const host = {}').replace('export function', 'function') })
     await page.evaluate(() => {
@@ -29,7 +29,7 @@ test('scene layers move during the wait and take distinct paths through a reply'
     const wait = await detail.evaluate(el => {
       const phases = [0, 2000].map(ms => {
         for (const a of el.getAnimations({ subtree: true })) {
-          if (a.animationName === 'zf-atmosphere-gather') a.currentTime = ms
+          if (a.animationName === 'zf-atmosphere-cross') a.currentTime = ms
         }
         const style = getComputedStyle(el, '::after')
         return [style.translate, style.animationPlayState]
@@ -45,8 +45,7 @@ test('scene layers move during the wait and take distinct paths through a reply'
       el.dataset.scene = scene
       for (const a of el.getAnimations({ subtree: true })) {
         a.pause()
-        // Compare just the reply motion after the waiting animation has settled.
-        a.currentTime = a.animationName === 'zf-atmosphere-gather' ? 8000 : ms
+        a.currentTime = ms
       }
       return [getComputedStyle(el, '::before'), getComputedStyle(el, '::after'), getComputedStyle(el.firstChild)]
         .map(s => s.transform)
@@ -61,23 +60,36 @@ test('scene layers move during the wait and take distinct paths through a reply'
       }
     }
 
-    // Track the actual violet light, not just the transform of a transparent layer.
-    const band = async ms => {
-      await pose('aurora', ms)
+    // Isolate the lead layer and sample its actual pixels across the pane.
+    // A transform can pass through the centre without painting there if masked.
+    await page.addStyleTag({ content: `
+      #zf-atmosphere > span, #zf-atmosphere[data-scene=aurora]::before,
+      #zf-atmosphere:not([data-scene=aurora])::after { display:none }
+    ` })
+    const centre = async (scene, ms) => {
+      await pose(scene, ms)
       const { data, width, height } = tools.PNG.sync.read(await page.screenshot())
       let mass = 0, weightedX = 0
-      for (let y = 0; y < height; y++) for (let x = 0; x < width * .6; x++) {
+      for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
         const i = (y * width + x) * 4
-        if (x >= width * .44 && data[i + 2] !== 32) assert.fail('Light reached the centre of the reading area')
-        const violet = Math.max(0, data[i] - data[i + 1] - 1)
-        mass += violet
-        weightedX += violet * x
+        const delta = Math.max(data[i] - 16, data[i + 1] - 16, data[i + 2] - 32)
+        if (delta < 3) continue
+        mass += delta
+        weightedX += delta * x
       }
-      assert.ok(mass > 10000, 'Violet band should be visible')
+      assert.ok(mass > 300, scene + ' must paint a visible trail at ' + ms)
       return weightedX / mass
     }
-    const from = await band(0), to = await band(2000)
-    assert.ok(to - from > 80, `Violet moved from ${from} to ${to}`)
+    for (const width of [960, 360]) {
+      await page.locator('[data-chat-surface]').evaluate((el, w) => { el.style.width = w + 'px' }, width)
+      for (const [scene, duration] of Object.entries({ aurora: 5800, sky: 6000, glass: 7800, backwater: 7800, custom: 7800 })) {
+        const left = await centre(scene, 0)
+        const mid = await centre(scene, duration / 2)
+        const right = await centre(scene, duration)
+        assert.ok(left < width * .2 && Math.abs(mid / width - .5) < .12 && right > width * .8,
+          `${scene} at ${width}px painted at ${left}, ${mid}, ${right}`)
+      }
+    }
     await page.emulateMedia({ reducedMotion: 'reduce' })
     assert.equal(await detail.evaluate(el => el.getAnimations({ subtree: true }).length), 0)
     await page.evaluate(() => window.controller.dispose())

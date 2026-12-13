@@ -5120,23 +5120,26 @@ function createAgentLightController({ agentLight, motion, reducedMotion, isDispo
 }
 
 /* ── src/atmosphere.js ───────────────────────────────────────────────────── */
-// Keep colour near the pane edge and away from the centre of the reading column.
+// Travel across the focused pane, including the conversation column.
 const DRIFT_MS = 16000
 const ATMOSPHERE_CSS = `
 .zf-atmosphere {
   position:absolute; inset:0; overflow:hidden; pointer-events:none; z-index:0; opacity:0;
-  mask-image:linear-gradient(90deg,black 17%,transparent 43% 69%,black 97%);
+  container-type:inline-size;
+  mask-image:linear-gradient(90deg,black,rgba(0,0,0,.72) 32% 68%,black);
   --zf-reflection:var(--zf-atmosphere-color);
 }
+/* Portal isolates each chat. Paint below the transcript and composer in that stack. */
+[data-chat-surface].isolate > #zf-atmosphere { z-index:-1; }
 .zf-atmosphere::before, .zf-atmosphere::after, .zf-atmosphere > span {
   content:''; position:absolute; pointer-events:none;
-  --zf-entry:-20% 8%; --zf-crest:8% -3%;
+  --zf-crossing:7.8s; --zf-direction:alternate;
 }
-.zf-atmosphere::after { --zf-entry:18% -8%; --zf-crest:-7% 4%; }
+.zf-atmosphere::after { --zf-crossing:5.8s; --zf-direction:alternate-reverse; }
 .zf-atmosphere > span {
   right:-7%; top:5%; width:30%; height:54%; opacity:.38;
-  background:radial-gradient(ellipse 64% 50% at 75% 50%,var(--zf-reflection),transparent);
-  --zf-entry:26% -15%; --zf-crest:-8% 12%; --zf-path:zf-atmosphere-echo;
+  background:radial-gradient(ellipse 50% 50% at 50% 50%,var(--zf-reflection),transparent);
+  --zf-crossing:10s; --zf-direction:alternate-reverse; --zf-path:zf-atmosphere-echo;
 }
 
 /* High cloud trails over a soft, phase-coloured haze. */
@@ -5146,11 +5149,11 @@ const ATMOSPHERE_CSS = `
   box-shadow:inset 0 7px 12px -10px var(--zf-atmosphere-color);
   mask-image:linear-gradient(90deg,transparent,black 42%,transparent),linear-gradient(black 18%,transparent 72%);
   mask-composite:intersect;
-  --zf-path:zf-atmosphere-wind; --zf-sweep:48%, -38%;
+  --zf-path:zf-atmosphere-wind; --zf-crossing:6s; --zf-sweep:0, -38%;
 }
 .zf-atmosphere[data-scene='sky']::after {
   top:19%; left:-11%; width:36%; border-top-width:1px; rotate:-4deg;
-  --zf-entry:-30% 18%; --zf-crest:3% -5%; --zf-sweep:34%, 30%; --zf-path:zf-atmosphere-trail;
+  --zf-crossing:8.4s; --zf-sweep:0, 30%; --zf-path:zf-atmosphere-trail;
 }
 .zf-atmosphere[data-scene='sky'] > span { opacity:.2; }
 
@@ -5162,18 +5165,18 @@ const ATMOSPHERE_CSS = `
   mask-image:radial-gradient(ellipse 50% 50% at center,black 49%,transparent 100%);
   filter:blur(4px); transform-origin:50% 55%;
   background:radial-gradient(ellipse 80% 90% at -23% 3%,transparent 52%,#368bc7 69%,#31f8ba 86%,#acffe4 91%,#46eac7 93%,transparent 99%);
-  --zf-path:zf-atmosphere-curtain;
+  --zf-path:zf-atmosphere-curtain; --zf-direction:alternate-reverse;
 }
 .zf-atmosphere[data-scene='aurora']::after {
   left:-11%; top:-3%; width:39%; height:65%; filter:blur(3px);
   background:
     radial-gradient(ellipse 81% 90% at 120% 106%,transparent 69%,#9f55fc99 75%,transparent 78%,#af67ff 82%,#ffcbff 85%,#bb66ff 89%,#7533ff 99%,transparent 118%),
     radial-gradient(ellipse 42% 49% at 54% 45%,#b13efa,transparent);
-  --zf-path:zf-atmosphere-violet; --zf-entry:-22% 10%; --zf-crest:28% -9%;
+  --zf-path:zf-atmosphere-violet; --zf-direction:alternate;
 }
 .zf-atmosphere[data-scene='aurora'] > span {
-  background:radial-gradient(ellipse 50% 37% at 75% 38%,#c099ff,transparent),
-             radial-gradient(ellipse 60% 38% at 66% 61%,var(--zf-reflection),transparent);
+  background:radial-gradient(ellipse 45% 37% at 55% 38%,#c099ff,transparent),
+             radial-gradient(ellipse 45% 38% at 45% 61%,var(--zf-reflection),transparent);
   opacity:.58;
 }
 
@@ -5184,27 +5187,27 @@ const ATMOSPHERE_CSS = `
   --zf-ripple:linear-gradient(90deg,transparent,#ffa654 20%,#ffda94 34%,transparent 45% 53%,#ffae66 65%,transparent);
   background:var(--zf-ripple) left top / 100% 2px no-repeat,
     var(--zf-ripple) 65% 45% / 58% 1px no-repeat, var(--zf-ripple) 34% bottom / 28% 1px no-repeat;
-  filter:blur(.55px); --zf-path:zf-atmosphere-ripples; --zf-sweep:47%, -10px;
+  filter:blur(.55px); --zf-path:zf-atmosphere-ripples; --zf-sweep:6%, -10px;
 }
 .zf-atmosphere[data-scene='backwater']::after {
-  left:11%; top:70%; width:15%; --zf-sweep:-50%, 9px;
+  left:11%; top:70%; width:15%; --zf-sweep:-6%, 9px;
 }
 .zf-atmosphere[data-scene='backwater'] > span { top:52%; height:23%; opacity:.24; }
 
-/* Two passes of light along the edge, with a narrower following highlight. */
+/* Feather both sides so a passing reflection has no hard vertical edge. */
 .zf-atmosphere[data-scene='glass'] { --zf-reflection:#ffba59; }
 .zf-atmosphere[data-scene='custom'] { --zf-reflection:var(--zf-accent,#9dc4e8); }
 .zf-atmosphere:is([data-scene='glass'],[data-scene='custom'])::before,
 .zf-atmosphere:is([data-scene='glass'],[data-scene='custom'])::after {
-  left:0; top:9%; width:24%; height:43%; transform-origin:left;
-  background:radial-gradient(ellipse at left,color-mix(in srgb,var(--zf-reflection) 65%,white),var(--zf-reflection) 33%,transparent 72%);
-  --zf-path:zf-atmosphere-sheen; --zf-entry:0 -38%; --zf-crest:0 13%; --zf-sweep:0, 72%;
+  left:-8%; top:9%; width:38%; height:43%;
+  background:radial-gradient(ellipse closest-side,color-mix(in srgb,var(--zf-reflection) 65%,white),var(--zf-reflection) 33%,transparent);
+  --zf-path:zf-atmosphere-sheen; --zf-sweep:0, 72%;
 }
 .zf-atmosphere:is([data-scene='glass'],[data-scene='custom'])::after {
-  width:6%; height:31%; --zf-entry:0 -55%; --zf-crest:0 4%; --zf-sweep:0, 102%;
+  left:82%; width:15%; height:31%; --zf-sweep:0, 102%;
 }
 .zf-atmosphere[data-scene='custom']::before, .zf-atmosphere[data-scene='custom']::after {
-  top:39%; --zf-entry:0 33%; --zf-crest:0 -14%; --zf-sweep:0, -80%;
+  top:39%; --zf-sweep:0, -80%;
 }
 
 /* Attention replaces the scenery with a stationary glint beside the card. */
@@ -5216,12 +5219,13 @@ const ATMOSPHERE_CSS = `
 }
 .zf-atmosphere[data-state='attention']::after, .zf-atmosphere[data-state='attention'] > span { display:none; }
 
-/* Translate during the wait. Independent transforms can take over mid-entrance
-   without resetting the current pose or spending any of the reply's 16 seconds. */
+/* cqw follows this pane on resize. Translate each layer by its centre, independent
+   of the local folds, ripples and other transforms that start on first response. */
 .zf-atmosphere:is([data-moving='true'],[data-moving='settling'])::before,
 .zf-atmosphere:is([data-moving='true'],[data-moving='settling'])::after,
 .zf-atmosphere:is([data-moving='true'],[data-moving='settling']) > span {
-  animation:zf-atmosphere-gather 8s ease-in-out both,
+  left:0; right:auto;
+  animation:zf-atmosphere-cross var(--zf-crossing) cubic-bezier(.36,.12,.64,.88) infinite var(--zf-direction) both,
     var(--zf-path) var(--zf-duration,${DRIFT_MS}ms) cubic-bezier(.32,.05,.36,1) both;
   animation-play-state:var(--zf-entry-state,running),var(--zf-drift-state,running);
   transition:scale 1.2s ease-out;
@@ -5230,51 +5234,46 @@ const ATMOSPHERE_CSS = `
 .zf-atmosphere[data-moving='settling'] { --zf-entry-state:paused; --zf-drift-state:paused; }
 .zf-atmosphere[data-moving='settling']::before, .zf-atmosphere[data-moving='settling']::after,
 .zf-atmosphere[data-moving='settling'] > span { scale:1.12 .9; }
-@keyframes zf-atmosphere-gather {
-  0% { translate:var(--zf-entry); animation-timing-function:cubic-bezier(.2,.55,.34,1); }
-  25% { translate:var(--zf-crest); }
-  61% { translate:0 0; }
-  81% { translate:3% -3%; }
-  100% { translate:0 0; }
+@keyframes zf-atmosphere-cross {
+  from { translate:calc(4cqw - 50%) 0; }
+  to { translate:calc(96cqw - 50%) 0; }
 }
 @keyframes zf-atmosphere-curtain {
   0% { transform:translate(0,0) skewX(0deg); }
-  16% { transform:translate(22%,9%) skewX(-18deg) scale(1.14,1.04); }
-  36% { transform:translate(-6%,4%) skewX(9deg) scale(.88,1.14); opacity:.72; }
-  63% { transform:translate(18%,-5%) skewX(-12deg) scale(1.12,.91); opacity:1; }
+  16% { transform:translate(4%,9%) skewX(-18deg) scale(1.14,1.04); }
+  36% { transform:translate(-4%,4%) skewX(9deg) scale(.88,1.14); opacity:.72; }
+  63% { transform:translate(3%,-5%) skewX(-12deg) scale(1.12,.91); opacity:1; }
   86% { transform:translate(2%,7%) skewX(6deg); }
-  100% { transform:translate(8%,2%) skewX(-4deg); opacity:.68; }
+  100% { transform:translate(2%,2%) skewX(-4deg); opacity:.68; }
 }
 @keyframes zf-atmosphere-violet {
   0% { transform:translate(0,0) skewX(0deg); }
-  12% { transform:translate(46%,8%) skewX(-14deg) scale(1.12,1.08); }
-  31% { transform:translate(7%,-5%) skewX(16deg) scale(.83,1.05); opacity:.75; }
-  49% { transform:translate(37%,13%) skewX(-8deg) scale(1.16,.96); opacity:1; }
+  12% { transform:translate(7%,8%) skewX(-14deg) scale(1.12,1.08); }
+  31% { transform:translate(-3%,-5%) skewX(16deg) scale(.83,1.05); opacity:.75; }
+  49% { transform:translate(4%,13%) skewX(-8deg) scale(1.16,.96); opacity:1; }
   71% { transform:translate(3%,4%) skewX(8deg); }
-  90% { transform:translate(29%,-6%) skewX(-12deg); }
-  100% { transform:translate(22%,1%) skewX(-5deg); opacity:.62; }
+  90% { transform:translate(-5%,-6%) skewX(-12deg); }
+  100% { transform:translate(1%,1%) skewX(-5deg); opacity:.62; }
 }
 @keyframes zf-atmosphere-wind {
   0% { transform:translate(0,0); }
   17% { transform:translate(var(--zf-sweep)) scaleX(1.24); }
-  36% { transform:translate(78%,-46%); opacity:0; }
-  37% { transform:translate(-32%,18%); opacity:0; }
-  65% { transform:translate(26%,0) scaleX(.9); opacity:.9; }
-  100% { transform:translate(82%,-54%); opacity:.25; }
+  42% { transform:translate(0,-46%) scaleX(.84); opacity:.63; }
+  65% { transform:translate(0,0) scaleX(.9); opacity:.9; }
+  100% { transform:translate(0,-54%); opacity:.46; }
 }
 @keyframes zf-atmosphere-trail {
   0% { transform:translate(0,0); }
   26% { transform:translate(var(--zf-sweep)) scaleX(1.14); }
-  53% { transform:translate(84%,6%); opacity:0; }
-  54% { transform:translate(-25%,26%); opacity:0; }
-  76% { transform:translate(17%,14%); opacity:1; }
-  100% { transform:translate(59%,0); opacity:.48; }
+  53% { transform:translate(0,6%) scaleX(.72); opacity:.52; }
+  76% { transform:translate(0,14%); opacity:1; }
+  100% { transform:translate(0,0); opacity:.48; }
 }
 @keyframes zf-atmosphere-ripples {
   0% { transform:scaleX(.56); }
   14%,62% { transform:translate(var(--zf-sweep)) scaleX(1.22); opacity:1; }
   32%,84% { transform:translate(5%,0) scaleX(.65); opacity:.54; }
-  100% { transform:translate(14%,3px) scaleX(.84); opacity:.78; }
+  100% { transform:translate(4%,3px) scaleX(.84); opacity:.78; }
 }
 @keyframes zf-atmosphere-sheen {
   0% { transform:translate(0,0) scaleX(.72); }
@@ -5284,9 +5283,9 @@ const ATMOSPHERE_CSS = `
 }
 @keyframes zf-atmosphere-echo {
   0% { transform:translate(0,0); }
-  22% { transform:translate(-28%,19%) scale(1.16); }
+  22% { transform:translate(-6%,19%) scale(1.16); }
   48% { transform:translate(0,6%) scale(.8); }
-  78% { transform:translate(-20%,-8%) scale(1.08); }
+  78% { transform:translate(-3%,-8%) scale(1.08); }
   100% { transform:translate(0,0); }
 }
 .zf-atmosphere-sample { --zf-duration:8s; position:relative; height:7rem; overflow:hidden; border-radius:10px; background:var(--zf-m-solid,#121722); }
@@ -8824,7 +8823,7 @@ function registerZephyrSettings({
         }),
         selectedLook === 'custom' && strength !== 'off' ? jsx(ToggleRow, {
           checked: onCustom, label: 'Use atmosphere on my picture',
-          description: 'Reflect your accent colour along the edge of the chat.',
+          description: 'Sweep your accent colour across the chat background.',
           onChange: on => { customAtmosphere.set(on); ctx.storage.set('customAtmosphere', on) },
         }) : null,
         isAgentLight && isSky && selectedLook !== 'hermes' && strength !== 'off' ? jsx(ListRow, {

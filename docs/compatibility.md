@@ -86,7 +86,7 @@ The host sky wrapper exposes a cadence-only `backdrop(bounds)` read of its exist
 | Scoped “Pick up where you left off” | **Keep** | Single up-to-3 row scoped per `connectionId::profile`; discards stale async fetches across switches; promotes legacy unowned records only on unique ID match. |
 | Inline HTML `::preview` shrink fix | **Keep while needed** | Narrow `MutationObserver` shim (`src/preview-shim.js`) rewrites Hermes’s exact `Math.max(d.scrollHeight, b.scrollHeight)` expression inside sandboxed `srcdoc` frames so collapsing cards shrink below the default viewport height. |
 | Scene schedule | **New** | Up to 12 local changes by time, sunrise or sunset. Scheduling starts off. Manual overrides expire at the next change. |
-| Adaptive Atmosphere | **New** | The focused pane gathers colour while waiting, then drifts for up to 16 seconds of work. Reduced motion keeps the effect static. |
+| Adaptive Atmosphere | **New** | Motion crosses the full width of the focused chat during the wait and for up to 16 seconds of work. Reduced motion keeps the effect static. |
 | Smart Snippets | **New** | Templates live under each connection and profile. Use the composer bookmark, the **+** menu or **Fill Zephyr snippet**. Insertion leaves the draft unsent. |
 
 ## Storage Schema v2 & Rollback

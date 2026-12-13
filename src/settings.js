@@ -640,7 +640,7 @@ export function registerZephyrSettings({
         }),
         selectedLook === 'custom' && strength !== 'off' ? jsx(ToggleRow, {
           checked: onCustom, label: 'Use atmosphere on my picture',
-          description: 'Reflect your accent colour along the edge of the chat.',
+          description: 'Sweep your accent colour across the chat background.',
           onChange: on => { customAtmosphere.set(on); ctx.storage.set('customAtmosphere', on) },
         }) : null,
         isAgentLight && isSky && selectedLook !== 'hermes' && strength !== 'off' ? jsx(ListRow, {
